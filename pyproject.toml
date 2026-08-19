@@ -8,9 +8,15 @@ dependencies = [
     "pyyaml>=6.0",
 ]
 
+# Optional runtime extras: installed on demand (uv sync --extra anthropic).
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.6"]
 anthropic = ["anthropic>=0.40"]
+
+# Dev tooling lives in a PEP 735 dependency group, not an extra -- it is not
+# part of the published package, and uv installs the default group with a bare
+# `uv sync`.
+[dependency-groups]
+dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
 pareto-eval = "pareto_eval.cli:main"

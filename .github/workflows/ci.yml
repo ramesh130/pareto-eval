@@ -13,9 +13,15 @@ jobs:
         python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+
+      - uses: astral-sh/setup-uv@v5
         with:
+          enable-cache: true
           python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[dev]"
-      - run: ruff check .
-      - run: pytest -q
+
+      # --locked fails the build if uv.lock is stale rather than silently
+      # resolving something different from what was committed.
+      - run: uv sync --locked
+
+      - run: uv run ruff check .
+      - run: uv run pytest -q

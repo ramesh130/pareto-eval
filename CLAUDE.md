@@ -35,6 +35,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 ## Style
 
 - Python ≥3.11, standard library first. Current runtime deps: `pyyaml` only.
+- Managed with uv. Add dependencies via `uv add`, never by editing the lockfile.
 - Type hints everywhere; `from __future__ import annotations` at the top.
 - Frozen dataclasses for value types.
 - Comments explain **why**, not what. The existing modules set the bar — match
@@ -47,10 +48,17 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 ## Testing
 
 ```bash
-pip install -e ".[dev]"
-pytest              # 22 passing at M0
-ruff check .
+uv sync             # .venv from uv.lock; installs the package + dev group
+uv run pytest       # 22 passing at M0
+uv run ruff check .
 ```
+
+**uv is the only supported workflow.** Do not add `pip install` steps, a
+`requirements.txt`, or a hand-rolled venv. Dependencies change through
+`uv add` / `uv add --dev`, which updates `pyproject.toml` and `uv.lock`
+together -- never hand-edit the lockfile. `uv.lock` is committed on purpose:
+this is a tool, and reproducing an exact eval environment matters when the
+numbers are the deliverable.
 
 No test may require an API key or network. Provider calls get faked at the
 `providers/base.py` boundary — that boundary exists for testability as much as

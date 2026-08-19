@@ -82,7 +82,9 @@ def cohens_kappa(rater_a: Sequence[str], rater_b: Sequence[str]) -> KappaResult:
     if n == 0:
         raise ValueError("cohens_kappa() needs at least one labelled item")
 
-    observed = sum(1 for a, b in zip(rater_a, rater_b) if a == b) / n
+    # strict=True is safe: lengths are validated above, and it keeps that
+    # invariant enforced at the point of use rather than only at the guard.
+    observed = sum(1 for a, b in zip(rater_a, rater_b, strict=True) if a == b) / n
 
     count_a, count_b = Counter(rater_a), Counter(rater_b)
     expected = sum(

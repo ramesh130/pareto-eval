@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-from .types import Axis, DEFAULT_AXES, OperatingPoint
+from .types import DEFAULT_AXES, Axis, OperatingPoint
 
 
 def dominates(a: OperatingPoint, b: OperatingPoint, axes: Sequence[Axis]) -> bool:

@@ -55,10 +55,12 @@ worthless. Reporting kappa is the difference between "the judge said 87%" and
 
 ## Quickstart
 
+Managed with [uv](https://docs.astral.sh/uv/).
+
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-pytest
+uv sync          # creates .venv, installs the package and dev group from uv.lock
+uv run pytest
+uv run ruff check .
 ```
 
 ```python
