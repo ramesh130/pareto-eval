@@ -40,6 +40,8 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+WEIGHTINGS = ("linear", "quadratic")
+
 
 @dataclass(frozen=True)
 class KappaResult:
@@ -48,10 +50,13 @@ class KappaResult:
     expected_agreement: float
     n: int
     interpretation: str
+    weights: str | None = None
+    categories: tuple[str, ...] = ()
 
     def __str__(self) -> str:  # pragma: no cover - presentation only
+        scheme = self.weights or "unweighted"
         return (
-            f"kappa={self.kappa:.3f} ({self.interpretation}) "
+            f"kappa={self.kappa:.3f} ({self.interpretation}, {scheme}) "
             f"observed={self.observed_agreement:.3f} "
             f"expected={self.expected_agreement:.3f} n={self.n}"
         )
@@ -71,17 +76,32 @@ def interpret(kappa: float) -> str:
     return "almost perfect"
 
 
-def cohens_kappa(rater_a: Sequence[str], rater_b: Sequence[str]) -> KappaResult:
+def cohens_kappa(
+    rater_a: Sequence[str],
+    rater_b: Sequence[str],
+    *,
+    weights: str | None = None,
+    categories: Sequence[str] | None = None,
+) -> KappaResult:
     """Cohen's kappa for two raters over the same items.
 
-    Labels are compared as-is, so they must use the same vocabulary on both
-    sides. Nominal categories only -- this is unweighted kappa, so it treats
-    every disagreement as equally wrong. For ordered labels (e.g. 1-5 ratings)
-    where "off by one" should count less than "off by four", weighted kappa is
-    the right tool and is not implemented here.
+    Labels are compared as-is, so both raters must use the same vocabulary.
 
-    Raises ValueError on length mismatch or empty input rather than returning a
-    misleading number.
+    UNWEIGHTED (`weights=None`) is right for nominal categories such as
+    pass/fail: every disagreement counts the same because there is no sense in
+    which one is nearer than another.
+
+    WEIGHTED (`linear` or `quadratic`) is right for ordered labels, where
+    "off by one" should not count the same as "off by three". A judge scoring
+    0 / 0.5 / 1 that says 0.5 where a human said 1 is closer to right than one
+    that says 0, and unweighted kappa cannot see the difference.
+
+    Weighting needs an ORDER, and label strings do not carry one, so
+    `categories` must be given explicitly in ascending order. Inferring it from
+    sorted order would silently rank "high" below "low".
+
+    Raises ValueError on length mismatch, empty input, an unknown weighting, or
+    a label outside `categories`, rather than returning a misleading number.
     """
     if len(rater_a) != len(rater_b):
         raise ValueError(
@@ -91,18 +111,22 @@ def cohens_kappa(rater_a: Sequence[str], rater_b: Sequence[str]) -> KappaResult:
     if n == 0:
         raise ValueError("cohens_kappa() needs at least one labelled item")
 
-    # strict=True is safe: lengths are validated above, and it keeps that
-    # invariant enforced at the point of use rather than only at the guard.
-    observed = sum(1 for a, b in zip(rater_a, rater_b, strict=True) if a == b) / n
+    cats = _resolve_categories(rater_a, rater_b, weights, categories)
+    agreement = _agreement_weights(cats, weights)
 
     count_a, count_b = Counter(rater_a), Counter(rater_b)
+    # strict=True is safe: lengths are validated above, and it keeps that
+    # invariant enforced at the point of use rather than only at the guard.
+    pairs = Counter(zip(rater_a, rater_b, strict=True))
+
+    observed = sum(count / n * agreement[a][b] for (a, b), count in pairs.items())
     expected = sum(
-        (count_a[label] / n) * (count_b[label] / n)
-        for label in set(count_a) | set(count_b)
+        (count_a[a] / n) * (count_b[b] / n) * agreement[a][b] for a in cats for b in cats
     )
 
-    # Perfect expected agreement means one label was used exclusively by both
-    # raters. Kappa is undefined (0/0) there; report 1.0 when they also agree
+    # Perfect expected agreement means chance alone would already reproduce the
+    # observed pattern -- with one label used exclusively by both raters, for
+    # instance. Kappa is undefined (0/0) there; report 1.0 when they also agree
     # perfectly, which is the only way that state is reachable.
     if expected >= 1.0:
         kappa = 1.0 if observed >= 1.0 else 0.0
@@ -115,4 +139,64 @@ def cohens_kappa(rater_a: Sequence[str], rater_b: Sequence[str]) -> KappaResult:
         expected_agreement=expected,
         n=n,
         interpretation=interpret(kappa),
+        weights=weights,
+        categories=tuple(cats),
     )
+
+
+def _resolve_categories(
+    rater_a: Sequence[str],
+    rater_b: Sequence[str],
+    weights: str | None,
+    categories: Sequence[str] | None,
+) -> list[str]:
+    seen = set(rater_a) | set(rater_b)
+
+    if categories is None:
+        if weights is not None:
+            raise ValueError(
+                f"weights={weights!r} needs `categories` in ascending order. Label "
+                "strings carry no order, and guessing one from sorted() would rank "
+                f"'high' below 'low'. Observed labels: {sorted(seen)}"
+            )
+        # Unweighted kappa does not care about order, so any stable list works.
+        return sorted(seen)
+
+    cats = list(categories)
+    if len(set(cats)) != len(cats):
+        raise ValueError(f"categories must not repeat: {cats}")
+    unknown = sorted(seen - set(cats))
+    if unknown:
+        raise ValueError(
+            f"label(s) {unknown} are not in categories {cats}. A label outside the "
+            "declared order has no distance to anything, so it cannot be weighted."
+        )
+    return cats
+
+
+def _agreement_weights(
+    categories: Sequence[str], weights: str | None
+) -> dict[str, dict[str, float]]:
+    """Agreement weight for every label pair: 1.0 identical, 0.0 furthest apart.
+
+    Expressed as agreement rather than the disagreement weights the textbooks
+    use, so the unweighted case falls out as the identity matrix and both paths
+    share one formula.
+    """
+    if weights is not None and weights not in WEIGHTINGS:
+        raise ValueError(f"unknown weighting {weights!r}; use one of {list(WEIGHTINGS)} or None")
+
+    k = len(categories)
+    span = max(k - 1, 1)
+    table: dict[str, dict[str, float]] = {}
+    for i, a in enumerate(categories):
+        row: dict[str, float] = {}
+        for j, b in enumerate(categories):
+            if weights is None:
+                row[b] = 1.0 if a == b else 0.0
+            elif weights == "linear":
+                row[b] = 1.0 - abs(i - j) / span
+            else:
+                row[b] = 1.0 - (abs(i - j) / span) ** 2
+        table[a] = row
+    return table

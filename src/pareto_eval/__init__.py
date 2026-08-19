@@ -5,6 +5,13 @@ than collapsed into a single score. See pareto.py for the rationale.
 """
 
 from .aggregate import aggregate, aggregate_all
+from .calibration import (
+    CalibrationResult,
+    HumanBaseline,
+    Verdict,
+    calibrate,
+    human_baseline,
+)
 from .kappa import KappaResult, cohens_kappa
 from .pareto import dominated_by, dominates, frontier
 from .pricing import Price, PriceTable, default_price_table, load_price_table
@@ -28,6 +35,7 @@ __all__ = [
     "QUALITY", "COST_USD", "LATENCY_P95_MS", "DEFAULT_AXES",
     "frontier", "dominates", "dominated_by",
     "cohens_kappa", "KappaResult",
+    "calibrate", "human_baseline", "CalibrationResult", "HumanBaseline", "Verdict",
     "Price", "PriceTable", "default_price_table", "load_price_table",
     "Suite", "Task", "Variant", "load_suite",
     "aggregate", "aggregate_all",

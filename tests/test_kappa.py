@@ -52,3 +52,104 @@ def test_empty_input_raises():
 )
 def test_interpretation_bands(value, expected):
     assert interpret(value) == expected
+
+
+# --- weighted kappa ----------------------------------------------------------
+
+ORDERED = ["0", "0.5", "1"]
+
+
+@pytest.mark.parametrize("weights", ["linear", "quadratic"])
+def test_with_two_categories_weighting_changes_nothing(weights):
+    """A correctness pin, not a preference. With k=2 the only disagreement is
+    the maximal one, so every weighting collapses to the unweighted case. If
+    this drifts, the weight matrix is wrong."""
+    a = ["0", "1", "0", "1", "1", "0"]
+    b = ["0", "1", "1", "1", "0", "0"]
+    plain = cohens_kappa(a, b)
+    weighted = cohens_kappa(a, b, weights=weights, categories=["0", "1"])
+    assert weighted.kappa == pytest.approx(plain.kappa)
+
+
+def test_being_off_by_one_costs_less_than_being_wrong():
+    """The reason weighted kappa exists. A judge that says 0.5 where a human
+    said 1 is nearer to right than one that says 0, and unweighted kappa
+    cannot tell those apart."""
+    human = ["1", "1", "1", "0", "0", "0"]
+    near = ["0.5", "1", "1", "0", "0", "0.5"]  # off by one, twice
+    far = ["0", "1", "1", "0", "0", "1"]  # off by two, twice
+
+    near_w = cohens_kappa(human, near, weights="linear", categories=ORDERED).kappa
+    far_w = cohens_kappa(human, far, weights="linear", categories=ORDERED).kappa
+    near_u = cohens_kappa(human, near, categories=ORDERED).kappa
+
+    assert near_w > far_w
+    assert near_w > near_u
+
+
+def test_quadratic_is_more_forgiving_of_near_misses_than_linear():
+    """Quadratic weights fall off with the square of the distance, so a
+    one-step miss keeps more credit (0.75 vs 0.50) while a maximal miss keeps
+    none under either. The schemes therefore only diverge on near misses --
+    on maximal disagreements they are identical, which is why the comparison
+    has to be made with off-by-one data."""
+    human = ["1", "1", "1", "0", "0", "0"]
+    near = ["0.5", "1", "1", "0", "0", "0.5"]
+    far = ["0", "1", "1", "0", "0", "1"]
+
+    near_lin = cohens_kappa(human, near, weights="linear", categories=ORDERED).kappa
+    near_quad = cohens_kappa(human, near, weights="quadratic", categories=ORDERED).kappa
+    far_lin = cohens_kappa(human, far, weights="linear", categories=ORDERED).kappa
+    far_quad = cohens_kappa(human, far, weights="quadratic", categories=ORDERED).kappa
+
+    assert near_quad > near_lin
+    assert far_quad == pytest.approx(far_lin)
+
+
+@pytest.mark.parametrize("weights", [None, "linear", "quadratic"])
+def test_perfect_agreement_is_one_under_any_weighting(weights):
+    labels = ["0", "0.5", "1", "0.5"]
+    assert cohens_kappa(labels, labels, weights=weights, categories=ORDERED).kappa == 1.0
+
+
+def test_weighting_without_an_explicit_order_is_refused():
+    """Sorted order would rank 'high' below 'low'."""
+    with pytest.raises(ValueError, match="needs `categories`"):
+        cohens_kappa(["low"], ["high"], weights="linear")
+
+
+def test_an_unknown_weighting_is_refused():
+    with pytest.raises(ValueError, match="unknown weighting 'cubic'"):
+        cohens_kappa(["0"], ["1"], weights="cubic", categories=ORDERED)
+
+
+def test_a_label_outside_the_declared_order_is_refused():
+    with pytest.raises(ValueError, match=r"not in categories"):
+        cohens_kappa(["0", "7"], ["0", "1"], weights="linear", categories=ORDERED)
+
+
+def test_repeated_categories_are_refused():
+    with pytest.raises(ValueError, match="must not repeat"):
+        cohens_kappa(["0"], ["0"], weights="linear", categories=["0", "0", "1"])
+
+
+def test_widening_the_declared_scale_cannot_move_a_two_label_result():
+    """A stronger form of the k=2 pin above, and not obvious: what matters is
+    how many labels are USED, not how many are declared. With two in play the
+    weight cancels -- (A-c)(1-w) over (1-c)(1-w) -- so no declared scale, however
+    wide, can change the answer. Anything that makes this fail means weights
+    are leaking in where they cannot legitimately apply."""
+    a = ["0", "0", "0.5", "0.5", "0"]
+    b = ["0", "0.5", "0.5", "0", "0"]
+
+    narrow = cohens_kappa(a, b, weights="linear", categories=["0", "0.5"]).kappa
+    wide = cohens_kappa(a, b, weights="linear", categories=ORDERED).kappa
+    unweighted = cohens_kappa(a, b, categories=ORDERED).kappa
+
+    assert narrow == pytest.approx(wide) == pytest.approx(unweighted)
+
+
+def test_the_result_records_how_it_was_computed():
+    result = cohens_kappa(["0"], ["1"], weights="linear", categories=ORDERED)
+    assert result.weights == "linear"
+    assert result.categories == ("0", "0.5", "1")

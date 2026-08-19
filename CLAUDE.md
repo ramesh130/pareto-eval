@@ -65,7 +65,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 205 passing at M1
+uv run pytest       # 232 passing (M1 done, M2 started)
 uv run ruff check .
 ```
 
@@ -126,6 +126,11 @@ for pluggability.
 - **No test may construct a live `AnthropicProvider`.** On a machine with
   credentials resolved it would make a real billed call. Provider tests inject
   a stub client; the CLI's live path is not covered end to end on purpose.
+- **Weighted kappa needs an explicit `categories` order.** Label strings
+  carry no order and `sorted()` would rank "high" below "low", so weighting
+  without it raises. Note the non-obvious property pinned in the tests: with
+  only two labels IN USE the weight cancels algebraically, so no declared
+  scale, however wide, changes the answer.
 - **Execution order still biases the latency axis. A latency-only domination
   may not be real.** Variants run variant-major, so the same one always takes
   the first slot and pays whatever ramp remains after the warm-up. Measured on
