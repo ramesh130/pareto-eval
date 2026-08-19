@@ -1,3 +1,4 @@
+import argparse
 import json
 from datetime import date
 from pathlib import Path
@@ -5,8 +6,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pareto_eval.cli import main
-from pareto_eval.providers.base import Request
+from pareto_eval.cli import _provider_for, main
+from pareto_eval.providers.base import ProviderError, Request
 from pareto_eval.providers.fake import FakeProvider, FakeReply
 from pareto_eval.runner import RunAborted, read_results, run_suite
 from pareto_eval.suite import load_suite
@@ -219,11 +220,26 @@ def test_the_dry_run_command_succeeds_without_an_api_key(tmp_path, capsys, monke
     assert "sonnet-low" in out and "sonnet-high" in out
 
 
-def test_a_live_run_says_the_provider_is_not_wired_up_yet(tmp_path, capsys):
+def test_a_dry_run_never_reaches_the_live_provider():
+    """The only CLI path the tests exercise. A live run is deliberately not
+    covered end to end: on a machine with credentials resolved it would make a
+    real billed call, which no test may do."""
+    args = argparse.Namespace(dry_run=True)
+    assert isinstance(_provider_for(args), FakeProvider)
+
+
+def test_a_provider_that_cannot_be_built_exits_nonzero_with_its_reason(tmp_path, capsys,
+                                                                      monkeypatch):
+    def refuse(_args):
+        raise ProviderError("no Anthropic credentials resolved")
+
+    monkeypatch.setattr("pareto_eval.cli._provider_for", refuse)
     repo = Path(__file__).resolve().parent.parent
     code = main(["run", str(repo / "suites" / "smoke"), "--out", str(tmp_path)])
+
     assert code == 1
-    assert "no live provider" in capsys.readouterr().err
+    assert "no Anthropic credentials resolved" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []  # failed before any run directory
 
 
 def test_running_a_suite_that_needs_m2_scorers_fails_with_a_specific_message(tmp_path, capsys):

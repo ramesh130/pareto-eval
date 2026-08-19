@@ -14,7 +14,7 @@ from datetime import date
 
 from .aggregate import AGGREGATION
 from .pareto import dominated_by, frontier
-from .providers.base import Provider
+from .providers.base import Provider, ProviderError
 from .providers.fake import FakeProvider
 from .runner import Run, RunAborted, run_suite
 from .suite import load_suite
@@ -33,7 +33,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except RunAborted as exc:
         print(f"run aborted: {exc}", file=sys.stderr)
         return 1
-    except (ValueError, KeyError) as exc:
+    except (ValueError, KeyError, ProviderError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
@@ -86,10 +86,11 @@ def _run(args: argparse.Namespace) -> int:
 def _provider_for(args: argparse.Namespace) -> Provider:
     if args.dry_run:
         return FakeProvider()
-    raise ValueError(
-        "no live provider is wired up yet (M1 step F). Use --dry-run to exercise the "
-        "pipeline without an API key."
-    )
+    # Imported here, not at module scope: the SDK is an optional extra and a
+    # dry run must work on a machine that never installed it.
+    from .providers.anthropic import AnthropicProvider
+
+    return AnthropicProvider()
 
 
 def _print_run(run: Run) -> None:

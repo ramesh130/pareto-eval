@@ -3,9 +3,9 @@
 Multi-axis evaluation for LLM agents. Quality, cost, and latency are reported
 together as a **Pareto frontier** instead of collapsed into a single score.
 
-> **Status: early. The frontier, calibration, suite loader, price table,
-> aggregation and runner are implemented and tested; the live provider,
-> reporting and CI gate are not.** See `ROADMAP.md`.
+> **Status: M1 complete. The frontier, calibration core, suite loader, price
+> table, aggregation, runner and the Anthropic provider are implemented and
+> tested; the judge scorers, reporting and CI gate are not.** See `ROADMAP.md`.
 
 ## The problem
 
@@ -67,6 +67,14 @@ uv run ruff check .
 uv run pareto-eval run suites/smoke --dry-run
 ```
 
+To run it for real:
+
+```bash
+uv sync --extra anthropic     # the SDK is an optional extra; tests never need it
+export ANTHROPIC_API_KEY=...  # or `ant auth login`
+uv run pareto-eval run suites/smoke
+```
+
 A dry run answers every task with a marker string, so quality is zero because
 nothing was answered -- not because a model did badly. The output says so, and
 the points carry `meta["dry_run"]`, because fake numbers become
@@ -98,7 +106,7 @@ cohens_kappa(["pass"] * 9 + ["fail"], ["pass"] * 10)
 | `src/pareto_eval/aggregate.py` | mean / sum / p95. Pure, no provider. |
 | `src/pareto_eval/runner.py` | Suite executor and run persistence. |
 | `src/pareto_eval/scorers/` | exact_match built; tool_call and llm_judge are M2. |
-| `src/pareto_eval/providers/` | The seam, plus the fake. Live adapter pending. |
+| `src/pareto_eval/providers/` | The seam, the fake, and the Anthropic adapter. |
 | `src/pareto_eval/report/` | Markdown + SVG frontier chart. **Not written.** |
 | `suites/smoke/` | Runs end to end today. What the demo and CI use. |
 | `suites/example/tasks.yaml` | Suite format reference, including M2 scorers. |

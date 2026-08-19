@@ -18,6 +18,10 @@ variants:
   - id: haiku-terse
     model: claude-haiku-4-5
     prompt: prompts/terse.md
+    # Haiku 4.5 predates adaptive thinking and takes no effort level, so it
+    # overrides both suite defaults rather than sending knobs the API rejects.
+    effort: null
+    thinking: false
   - id: sonnet-terse
     model: claude-sonnet-5
     prompt: prompts/terse.md

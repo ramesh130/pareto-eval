@@ -10,7 +10,7 @@ nothing here is worth building if it cannot be shown working.
 - [x] `kappa.py` — Cohen's kappa with chance correction
 - [x] 22 tests, all passing
 
-## M1 — Runner (all but the live provider)
+## ✅ M1 — Runner (done)
 
 Goal: `pareto-eval run suites/smoke` produces real operating points.
 
@@ -40,12 +40,16 @@ Goal: `pareto-eval run suites/smoke` produces real operating points.
       did not exist
 - [x] `suites/smoke/` — exact-match only, so there is something that runs end
       to end before M2's scorers exist
-- [ ] `providers/anthropic.py` — the only step that costs money. Token counts
-      from `usage`, cost from the dated price table, SDK retries off so backoff
-      sleep does not land inside the measured latency
+- [x] `providers/anthropic.py` — token counts from `usage`, cost from the
+      dated price table. Retries off, so backoff sleep cannot land inside the
+      measured latency; server-side fallbacks off, so a run can never
+      attribute one model's numbers to another. Unsupported knobs (effort on
+      Haiku, adaptive thinking on a model that predates it) are refused before
+      the call, and missing credentials are caught when the provider is built
 
-**Demo:** `pareto-eval run suites/smoke --dry-run` works offline today. The
-real frontier across two models waits on the provider.
+**Demo:** `pareto-eval run suites/smoke --dry-run` runs the pipeline offline;
+`uv sync --extra anthropic` plus a key runs it live. 146 tests, none of which
+touch the network or need the SDK installed.
 
 ## M2 — Scorers and calibration
 

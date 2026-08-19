@@ -65,7 +65,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 117 passing at M1
+uv run pytest       # 146 passing at M1
 uv run ruff check .
 ```
 
@@ -110,21 +110,38 @@ for pluggability.
   error 0.0 would turn an infrastructure failure into a quality regression;
   dropping it would build the point from a different task set than the other
   variants used. Neither is detectable downstream.
+- **The provider's model-capability table is hand-maintained.** Haiku 4.5
+  takes no `effort` and predates adaptive thinking; Fable 5 cannot disable
+  thinking; only some models accept `xhigh`. Checked against the API docs on
+  2026-08-19. A stale entry surfaces as a loud 400, never as a wrong number,
+  which is why it is a short table and not a dated one like prices.
+- **`thinking: false` is sent explicitly, never by omission.** Omitting
+  `thinking` runs adaptive anyway on current models, so a variant declaring
+  `thinking: false` would have measured a thinking run while the suite
+  recorded otherwise.
+- **Retries and server-side fallbacks are off, deliberately.** Retry backoff
+  sleeps inside the measured call and would inflate p95; a fallback answers as
+  a different model and the run would attribute its numbers to the one the
+  variant named. Do not switch either on for "robustness".
+- **No test may construct a live `AnthropicProvider`.** On a machine with
+  credentials resolved it would make a real billed call. Provider tests inject
+  a stub client; the CLI's live path is not covered end to end on purpose.
 - **A `--dry-run` point is not a result.** The fake provider answers with a
   marker string, so quality is 0 because nothing was answered. Points carry
   `meta["dry_run"]`; anything that compares runs must check it.
 
 ## Current state
 
-M1 complete except the live provider. 117 tests passing, all offline.
+M1 complete. 146 tests passing, none touching the network and none requiring
+the `anthropic` extra to be installed.
 
 Written: `types.py`, `pareto.py`, `kappa.py`, `pricing.py`, `suite.py`,
 `aggregate.py`, `runner.py`, `cli.py`, `providers/{base,fake}.py`,
-`scorers/{__init__,exact_match}.py`.
+`scorers/{__init__,exact_match}.py`, `providers/anthropic.py`.
 
 `pareto-eval run suites/smoke --dry-run` runs the whole pipeline with no API
-key. Not written: `providers/anthropic.py` (ROADMAP M1, last item), the M2
-scorers (`tool_call`, `llm_judge` are declared in the registry and refuse to
-run), reporting, CI gate.
+key; `uv sync --extra anthropic` plus a key runs it live. Not written: the M2
+scorers (`tool_call` and `llm_judge` are declared in the registry and refuse
+to run), reporting, CI gate.
 
-Start at `providers/anthropic.py`, then ROADMAP M2.
+Start at ROADMAP M2.
