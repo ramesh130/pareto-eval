@@ -75,6 +75,13 @@ export ANTHROPIC_API_KEY=...  # or `ant auth login`
 uv run pareto-eval run suites/smoke
 ```
 
+A local `.env` works too (see `.env.example`): it is read when present, but
+only credential variables and never over one already set, so an exported key
+always wins over a stale file. What it did is printed at the top of the run.
+**In CI, pass secrets as environment variables instead** — Actions injects them
+directly, whereas a file on a runner outlives the step that wrote it and can be
+swept into an artifact where log masking does not reach.
+
 A dry run answers every task with a marker string, so quality is zero because
 nothing was answered -- not because a model did badly. The output says so, and
 the points carry `meta["dry_run"]`, because fake numbers become
@@ -102,6 +109,7 @@ cohens_kappa(["pass"] * 9 + ["fail"], ["pass"] * 10)
 | `src/pareto_eval/kappa.py` | Judge calibration. |
 | `src/pareto_eval/types.py` | Axes, operating points, run results. |
 | `src/pareto_eval/pricing.py` | Dated price table. Why cost is re-derivable. |
+| `src/pareto_eval/envfile.py` | Local `.env` credentials, allowlisted. |
 | `src/pareto_eval/suite.py` | Suite loading, validation, content hash. |
 | `src/pareto_eval/aggregate.py` | mean / sum / p95. Pure, no provider. |
 | `src/pareto_eval/runner.py` | Suite executor and run persistence. |

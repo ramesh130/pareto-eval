@@ -65,7 +65,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 146 passing at M1
+uv run pytest       # 163 passing at M1
 uv run ruff check .
 ```
 
@@ -126,13 +126,23 @@ for pluggability.
 - **No test may construct a live `AnthropicProvider`.** On a machine with
   credentials resolved it would make a real billed call. Provider tests inject
   a stub client; the CLI's live path is not covered end to end on purpose.
+- **`.env` is allowlisted to credential variables, deliberately.** A file
+  setting `ANTHROPIC_BASE_URL` would point every call at another endpoint, and
+  `ANTHROPIC_PROFILE` could select a different organisation, while the run
+  manifest still recorded `"provider": "anthropic"`. Both are ignored and
+  named in the run output. Do not widen `CREDENTIAL_KEYS` for convenience.
+- **`.env` never overrides an already-set variable**, or a forgotten file
+  silently beats the key just exported and nothing explains why. An empty
+  value is skipped too: an empty `ANTHROPIC_API_KEY` still outranks an
+  `ant auth login` profile, so copying `.env.example` unfilled would otherwise
+  disable working credentials.
 - **A `--dry-run` point is not a result.** The fake provider answers with a
   marker string, so quality is 0 because nothing was answered. Points carry
   `meta["dry_run"]`; anything that compares runs must check it.
 
 ## Current state
 
-M1 complete. 146 tests passing, none touching the network and none requiring
+M1 complete. 163 tests passing, none touching the network and none requiring
 the `anthropic` extra to be installed.
 
 Written: `types.py`, `pareto.py`, `kappa.py`, `pricing.py`, `suite.py`,

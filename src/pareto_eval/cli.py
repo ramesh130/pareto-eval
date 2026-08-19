@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from datetime import date
 
 from .aggregate import AGGREGATION
+from .envfile import DEFAULT_ENV_FILE
+from .envfile import apply as apply_env_file
 from .pareto import dominated_by, frontier
 from .providers.base import Provider, ProviderError
 from .providers.fake import FakeProvider
@@ -64,11 +66,30 @@ def _build_parser() -> argparse.ArgumentParser:
         type=date.fromisoformat,
         help="price the run as of this date instead of today (YYYY-MM-DD)",
     )
+    run.add_argument(
+        "--env-file",
+        default=DEFAULT_ENV_FILE,
+        help=(
+            "local file to read credentials from when it exists (default: .env). "
+            "Only credential variables are applied, and never over one already set. "
+            "In CI, pass secrets as environment variables instead."
+        ),
+    )
     return parser
 
 
 def _run(args: argparse.Namespace) -> int:
     suite = load_suite(args.suite)
+
+    # Before the provider is built, since that is what resolves credentials.
+    # Announced rather than assumed: an env file is an input to the run.
+    if not args.dry_run:
+        loaded = apply_env_file(args.env_file)
+        if loaded is not None:
+            for line in loaded.describe():
+                print(line)
+            print()
+
     provider = _provider_for(args)
 
     run = run_suite(

@@ -102,7 +102,15 @@ measured against, and where judge and human diverge.
       exit non-zero naming **which** point beat it and on which axes
 - [ ] Distinguish *dominated* (fail) from *trade-off* (report, do not fail) --
       this distinction is the whole reason the tool exists
-- [ ] `.github/workflows/eval.yml`
+- [ ] `.github/workflows/eval.yml` — **gate on committed run artifacts, not on
+      a live eval.** Fork pull requests receive no secrets on a public repo, so
+      a gate that has to call the API cannot run on the main contribution path,
+      and `pull_request_target` (which would get secrets) runs untrusted code
+      with them. Raw `RunResult` rows are already persisted and re-aggregating
+      is free, so the gate compares a committed candidate against the committed
+      baseline with no credentials, no network and a deterministic result.
+      Live runs stay deliberate: `workflow_dispatch`, push to `main`, or behind
+      a label — never once per push, where the spend is unbounded
 
 **Demo:** a PR that raises quality while tripling cost, correctly flagged as a
 trade rather than merged as a win.
