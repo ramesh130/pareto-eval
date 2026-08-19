@@ -1,0 +1,43 @@
+# A task suite is versioned data, not code. Changing tasks changes what the
+# numbers mean, so the suite carries its own version and every run records it.
+suite: example
+version: 1
+
+# Variants are the configurations being compared. Each becomes one operating
+# point on the frontier.
+variants:
+  - id: haiku-terse
+    model: claude-haiku-4-5-20251001
+    prompt: prompts/terse.md
+  - id: sonnet-terse
+    model: claude-sonnet-5
+    prompt: prompts/terse.md
+  - id: sonnet-cot
+    model: claude-sonnet-5
+    prompt: prompts/chain-of-thought.md
+
+tasks:
+  - id: extract-invoice-total
+    input: |
+      Invoice #4471. Subtotal $1,200.00. Tax $120.00. Total $1,320.00.
+      Return only the total as a number.
+    scorer: exact_match
+    expected: "1320.00"
+
+  - id: tool-call-weather
+    input: "What is the weather in Sydney tomorrow?"
+    scorer: tool_call
+    expected_tool: get_forecast
+    expected_args:
+      location: Sydney
+
+  - id: summarise-changelog
+    input: |
+      Summarise this changelog for a non-technical reader in two sentences.
+      - Fixed a race in the manifest parser
+      - Reduced cold start by 180ms
+      - Dropped support for Android 8
+    scorer: llm_judge
+    rubric: |
+      Pass if the summary is two sentences, mentions the dropped Android
+      support, and uses no jargon. Fail otherwise.

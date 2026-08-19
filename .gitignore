@@ -1,0 +1,24 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets -- never commit API keys
+.env
+.env.*
+!.env.example
+
+# Eval outputs are regenerated, not versioned. Committed baselines live in
+# baselines/ and are the exception.
+runs/
+out/
+*.local.md
+
+.DS_Store
+.idea/
+.vscode/
