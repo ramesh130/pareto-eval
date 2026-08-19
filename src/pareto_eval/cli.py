@@ -16,6 +16,7 @@ from .aggregate import AGGREGATION
 from .envfile import DEFAULT_ENV_FILE
 from .envfile import apply as apply_env_file
 from .pareto import dominated_by, frontier
+from .pricing import provider_for_model
 from .providers.base import Provider, ProviderError
 from .providers.fake import FakeProvider
 from .runner import Run, RunAborted, run_suite
@@ -88,13 +89,13 @@ def _run(args: argparse.Namespace) -> int:
         if loaded is not None:
             for line in loaded.describe():
                 print(line)
-            print()
+            print(flush=True)
 
-    provider = _provider_for(args)
+    providers = _providers_for(args, suite)
 
     run = run_suite(
         suite,
-        provider,
+        providers,
         out_dir=args.out,
         variants=args.variants,
         run_date=args.date,
@@ -104,14 +105,34 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
-def _provider_for(args: argparse.Namespace) -> Provider:
+def _providers_for(args: argparse.Namespace, suite) -> Provider | dict[str, Provider]:
+    """One provider per vendor the selected variants actually need.
+
+    Built lazily and only for vendors in play, so running an OpenAI-only suite
+    never asks for an Anthropic key, and vice versa.
+    """
     if args.dry_run:
         return FakeProvider()
-    # Imported here, not at module scope: the SDK is an optional extra and a
-    # dry run must work on a machine that never installed it.
-    from .providers.anthropic import AnthropicProvider
 
-    return AnthropicProvider()
+    wanted = args.variants
+    selected = [v for v in suite.variants if wanted is None or v.id in wanted]
+    vendors = sorted({provider_for_model(v.model) for v in selected})
+
+    # Imported here, not at module scope: each SDK is an optional extra and a
+    # dry run must work on a machine that installed neither.
+    built: dict[str, Provider] = {}
+    for vendor in vendors:
+        if vendor == "anthropic":
+            from .providers.anthropic import AnthropicProvider
+
+            built[vendor] = AnthropicProvider()
+        elif vendor == "openai":
+            from .providers.openai import OpenAIProvider
+
+            built[vendor] = OpenAIProvider()
+        else:
+            raise ValueError(f"no provider implementation for vendor {vendor!r}")
+    return built
 
 
 def _print_run(run: Run) -> None:

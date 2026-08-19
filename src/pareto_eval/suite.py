@@ -35,7 +35,9 @@ from .scorers import spec_for
 
 # The effort levels the API accepts. Listed here rather than passed through so
 # a typo fails at load instead of as a 400 mid-run.
-EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
+# The union across providers; each provider rejects the ones its models do
+# not take, so a level valid for one vendor still fails loudly on the other.
+EFFORT_LEVELS = ("minimal", "low", "medium", "high", "xhigh", "max")
 
 _VARIANT_KNOBS = ("max_tokens", "effort", "thinking")
 

@@ -3,7 +3,12 @@ from datetime import date
 import pytest
 import yaml
 
-from pareto_eval.pricing import default_price_table, load_price_table
+from pareto_eval.pricing import (
+    default_price_table,
+    default_price_tables,
+    load_price_table,
+    provider_for_model,
+)
 
 TABLE = default_price_table()
 
@@ -14,6 +19,7 @@ RATES = {"input": 1.0, "output": 2.0, "cache_read": 0.1, "cache_write": 1.25}
 def write_table(tmp_path, models, *, as_of="2026-08-19", stale_after="2026-12-31"):
     """Write a throwaway table so validation is tested on structure, not on
     hand-indented YAML text."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
     path = tmp_path / "prices.yaml"
     path.write_text(
         yaml.safe_dump(
@@ -177,3 +183,39 @@ def test_the_packaged_table_records_when_it_was_verified():
     assert TABLE.as_of == date(2026, 8, 19)
     assert TABLE.stale_after > TABLE.as_of
     assert TABLE.source.startswith("https://")
+
+
+# --- routing a model to its vendor -------------------------------------------
+
+
+def test_every_packaged_table_is_keyed_by_its_own_provider():
+    assert sorted(default_price_tables()) == ["anthropic", "openai"]
+
+
+@pytest.mark.parametrize(
+    "model,vendor",
+    [
+        ("claude-sonnet-5", "anthropic"),
+        ("claude-haiku-4-5", "anthropic"),
+        ("gpt-5.6-luna", "openai"),
+        ("o4-mini", "openai"),
+    ],
+)
+def test_a_model_routes_to_whichever_table_prices_it(model, vendor):
+    """Routing falls out of the price tables, so adding a provider means
+    adding its priced models and nothing else."""
+    assert provider_for_model(model) == vendor
+
+
+def test_a_model_no_table_prices_is_refused():
+    with pytest.raises(ValueError, match="no provider prices model 'gpt-9'"):
+        provider_for_model("gpt-9")
+
+
+def test_a_model_two_vendors_claim_is_refused_rather_than_guessed(tmp_path):
+    """Picking one silently would bill the run at the wrong vendor's rates."""
+    a = load_price_table(write_table(tmp_path / "a", {"shared": [dict(RATES)]}))
+    b = load_price_table(write_table(tmp_path / "b", {"shared": [dict(RATES)]}))
+    tables = {"one": a, "two": b}
+    with pytest.raises(ValueError, match="priced by more than one provider"):
+        provider_for_model("shared", tables)

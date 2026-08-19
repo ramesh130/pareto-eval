@@ -9,10 +9,17 @@
 # sharpest possible frontier demo -- one knob, moving quality, cost and latency
 # in different directions, with nothing else varying to explain it away.
 suite: smoke
-version: 1
+version: 2
 
 defaults:
-  max_tokens: 512
+  # 2048 rather than something tighter because thinking tokens count against
+  # this budget. At effort: high the model can spend hundreds of tokens
+  # reasoning about a one-line arithmetic question, and a truncated answer
+  # scores 0 -- which would read as a quality difference between the variants
+  # when it is really the budget strangling one of them. The tasks want
+  # single-token answers, so a generous ceiling costs almost nothing on output
+  # actually generated.
+  max_tokens: 2048
   thinking: true
 
 variants:

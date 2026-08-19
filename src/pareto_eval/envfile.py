@@ -41,6 +41,7 @@ CREDENTIAL_KEYS = frozenset(
     {
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
+        "OPENAI_API_KEY",
     }
 )
 
@@ -52,12 +53,20 @@ class EnvFileResult:
     path: Path
     applied: tuple[str, ...] = ()
     already_set: tuple[str, ...] = ()
+    empty: tuple[str, ...] = ()
     ignored: tuple[str, ...] = ()
 
     def describe(self) -> list[str]:
         lines = [f"read {self.path}"]
         if self.applied:
             lines.append(f"  applied: {', '.join(self.applied)}")
+        if self.empty:
+            # The likeliest reason a run fails right after reading a .env:
+            # the file was copied from .env.example and never filled in.
+            lines.append(
+                f"  present but empty, so not applied: {', '.join(self.empty)}. "
+                "Fill in a value, or delete the line to use another credential source."
+            )
         if self.already_set:
             lines.append(
                 f"  left as already set in the environment: {', '.join(self.already_set)}"
@@ -120,6 +129,7 @@ def apply(
 
     applied: list[str] = []
     already_set: list[str] = []
+    empty: list[str] = []
     ignored: list[str] = []
 
     for key, value in values.items():
@@ -131,6 +141,7 @@ def apply(
         # login` profile and federation, so copying .env.example unfilled
         # would disable the credentials the user actually has.
         if not value:
+            empty.append(key)
             continue
         # Never override. Otherwise a forgotten .env silently beats the key
         # just exported into the shell, and nothing on screen explains why.
@@ -144,5 +155,6 @@ def apply(
         path=env_path,
         applied=tuple(applied),
         already_set=tuple(already_set),
+        empty=tuple(empty),
         ignored=tuple(ignored),
     )

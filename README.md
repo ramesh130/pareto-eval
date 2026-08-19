@@ -70,10 +70,19 @@ uv run pareto-eval run suites/smoke --dry-run
 To run it for real:
 
 ```bash
-uv sync --extra anthropic     # the SDK is an optional extra; tests never need it
+uv sync --extra anthropic     # SDKs are optional extras; tests never need them
 export ANTHROPIC_API_KEY=...  # or `ant auth login`
 uv run pareto-eval run suites/smoke
+
+uv sync --extra openai        # or the other vendor
+export OPENAI_API_KEY=...
+uv run pareto-eval run suites/smoke-openai
 ```
+
+A suite names models; the harness routes each one to whichever vendor's price
+table prices it, and builds only the providers the selected variants need. One
+run can therefore put Claude and GPT variants on the **same frontier** — which
+is the comparison a single quality score cannot express.
 
 A local `.env` works too (see `.env.example`): it is read when present, but
 only credential variables and never over one already set, so an exported key
@@ -114,9 +123,10 @@ cohens_kappa(["pass"] * 9 + ["fail"], ["pass"] * 10)
 | `src/pareto_eval/aggregate.py` | mean / sum / p95. Pure, no provider. |
 | `src/pareto_eval/runner.py` | Suite executor and run persistence. |
 | `src/pareto_eval/scorers/` | exact_match built; tool_call and llm_judge are M2. |
-| `src/pareto_eval/providers/` | The seam, the fake, and the Anthropic adapter. |
+| `src/pareto_eval/providers/` | The seam, the fake, and the Anthropic + OpenAI adapters. |
 | `src/pareto_eval/report/` | Markdown + SVG frontier chart. **Not written.** |
 | `suites/smoke/` | Runs end to end today. What the demo and CI use. |
+| `suites/smoke-openai/` | The same tasks against OpenAI, for comparison. |
 | `suites/example/tasks.yaml` | Suite format reference, including M2 scorers. |
 | `DESIGN.md` | Architecture and rationale. |
 | `ROADMAP.md` | Milestones. Start here. |

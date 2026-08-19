@@ -27,14 +27,14 @@ from __future__ import annotations
 
 import json
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 from .aggregate import AGGREGATION, aggregate_all
-from .pricing import PriceTable, default_price_table
+from .pricing import PriceTable, default_price_tables, provider_for_model
 from .providers.base import Provider, ProviderError, Request
 from .scorers import score_with
 from .suite import Suite, Variant
@@ -66,21 +66,34 @@ class Run:
 
 def run_suite(
     suite: Suite,
-    provider: Provider,
+    providers: Provider | Mapping[str, Provider],
     *,
     out_dir: str | Path = "runs",
-    price_table: PriceTable | None = None,
+    price_tables: Mapping[str, PriceTable] | None = None,
     variants: Sequence[str] | None = None,
     run_date: date | None = None,
     dry_run: bool = False,
 ) -> Run:
-    prices = price_table or default_price_table()
+    """Execute `suite`.
+
+    `providers` is either one provider used for every variant -- the fake, in
+    tests and dry runs -- or a mapping keyed by vendor, in which case each
+    variant is routed by whichever vendor's price table prices its model. A
+    suite may therefore mix vendors on one frontier, which is rather the point.
+    """
+    tables = price_tables if price_tables is not None else default_price_tables()
     when = run_date or date.today()
 
     selected = _select_variants(suite, variants)
     _reject_unimplemented_scorers(suite)
-    # Priced up front so an unknown or unpriceable model costs nothing to find.
-    rates = {v.model: prices.price_for(v.model, when) for v in selected}
+
+    # Routed and priced up front, so an unknown model, an unpriceable one, or a
+    # missing provider all cost nothing to discover.
+    vendors = {v.model: provider_for_model(v.model, tables) for v in selected}
+    rates = {
+        v.model: tables[vendors[v.model]].price_for(v.model, when) for v in selected
+    }
+    routes = {v.id: _route(providers, vendors[v.model], v) for v in selected}
 
     directory = _make_run_dir(Path(out_dir))
     run_id = directory.name
@@ -90,8 +103,8 @@ def run_suite(
         run_id=run_id,
         suite=suite,
         variants=selected,
-        provider=provider,
-        prices=prices,
+        vendors=vendors,
+        tables=tables,
         when=when,
         started=started,
         dry_run=dry_run,
@@ -111,7 +124,7 @@ def run_suite(
                 thinking=variant.thinking,
             )
             try:
-                completion = provider.complete(request)
+                completion = routes[variant.id].complete(request)
             except ProviderError as exc:
                 failed = RunResult(
                     variant_id=variant.id,
@@ -150,6 +163,7 @@ def run_suite(
                 tokens_out=completion.tokens_out,
                 meta={
                     "model": variant.model,
+                    "provider": vendors[variant.model],
                     "scorer": task.scorer,
                     "effort": variant.effort,
                     "thinking": variant.thinking,
@@ -219,13 +233,28 @@ def _make_run_dir(root: Path) -> Path:
     return directory
 
 
+def _route(
+    providers: Provider | Mapping[str, Provider], vendor: str, variant: Variant
+) -> Provider:
+    """Pick the provider for one variant, or say exactly which one is missing."""
+    if not isinstance(providers, Mapping):
+        return providers
+    try:
+        return providers[vendor]
+    except KeyError as exc:
+        raise ValueError(
+            f"variant {variant.id!r} needs the {vendor!r} provider for model "
+            f"{variant.model!r}, which was not supplied. Available: {sorted(providers)}."
+        ) from exc
+
+
 def _build_manifest(
     *,
     run_id: str,
     suite: Suite,
     variants: Sequence[Variant],
-    provider: Provider,
-    prices: PriceTable,
+    vendors: Mapping[str, str],
+    tables: Mapping[str, PriceTable],
     when: date,
     started: str,
     dry_run: bool,
@@ -238,7 +267,7 @@ def _build_manifest(
         "dry_run": dry_run,
         "harness_version": __version__,
         "git_sha": _git_sha(),
-        "provider": provider.name,
+        "providers": sorted({vendors[v.model] for v in variants}),
         "priced_as_of_run_date": when.isoformat(),
         "suite": {
             "name": suite.name,
@@ -252,6 +281,7 @@ def _build_manifest(
             {
                 "id": v.id,
                 "model": v.model,
+                "provider": vendors[v.model],
                 "prompt": v.prompt_path.name,
                 "max_tokens": v.max_tokens,
                 "effort": v.effort,
@@ -259,12 +289,16 @@ def _build_manifest(
             }
             for v in variants
         ],
-        "price_table": {
-            "provider": prices.provider,
-            "source": prices.source,
-            "as_of": prices.as_of.isoformat(),
-            "stale_after": prices.stale_after.isoformat(),
-        },
+        "price_tables": [
+            {
+                "provider": table.provider,
+                "source": table.source,
+                "as_of": table.as_of.isoformat(),
+                "stale_after": table.stale_after.isoformat(),
+            }
+            for name, table in sorted(tables.items())
+            if name in {vendors[v.model] for v in variants}
+        ],
         "aggregation": dict(AGGREGATION),
     }
 

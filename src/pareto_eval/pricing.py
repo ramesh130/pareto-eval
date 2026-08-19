@@ -38,6 +38,11 @@ import yaml
 
 _RATE_FIELDS = ("input", "output", "cache_read", "cache_write")
 
+# The packaged tables, one per vendor. These double as the model -> provider
+# map: a model is routed to whichever vendor's table prices it, so there is one
+# source of truth rather than a second list of prefixes to keep in step.
+PACKAGED_TABLES = ("anthropic.yaml", "openai.yaml")
+
 
 @dataclass(frozen=True)
 class Price:
@@ -147,9 +152,47 @@ def load_price_table(path: str | Path | None = None) -> PriceTable:
 
 
 @cache
+def default_price_tables() -> Mapping[str, PriceTable]:
+    """Every packaged table, keyed by provider. Parsed once; immutable."""
+    tables: dict[str, PriceTable] = {}
+    for filename in PACKAGED_TABLES:
+        resource = files("pareto_eval") / "prices" / filename
+        table = _parse(yaml.safe_load(resource.read_text(encoding="utf-8")), str(resource))
+        if table.provider in tables:
+            raise ValueError(f"two packaged tables claim provider {table.provider!r}")
+        tables[table.provider] = table
+    return tables
+
+
+@cache
 def default_price_table() -> PriceTable:
-    """The packaged table, parsed once. Immutable, so sharing it is safe."""
+    """The Anthropic table. Kept for callers that want one specific vendor."""
     return load_price_table()
+
+
+def provider_for_model(model: str, tables: Mapping[str, PriceTable] | None = None) -> str:
+    """Which vendor prices `model`.
+
+    Routing falls out of the price tables rather than a separate prefix map,
+    so adding a provider means adding its priced models and nothing else. A
+    model priced by two vendors is an error: silently picking one would bill a
+    run at the wrong vendor's rates.
+    """
+    lookup = tables if tables is not None else default_price_tables()
+    owners = [name for name, table in lookup.items() if model in table.periods]
+
+    if not owners:
+        known = sorted(m for table in lookup.values() for m in table.periods)
+        raise ValueError(
+            f"no provider prices model {model!r}. Known models: {known}. "
+            "Model ids are exact and undated."
+        )
+    if len(owners) > 1:
+        raise ValueError(
+            f"model {model!r} is priced by more than one provider: {sorted(owners)}. "
+            "Refusing to guess which rates apply."
+        )
+    return owners[0]
 
 
 def _parse(raw: Any, origin: str) -> PriceTable:

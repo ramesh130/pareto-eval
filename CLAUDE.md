@@ -65,7 +65,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 163 passing at M1
+uv run pytest       # 195 passing at M1
 uv run ruff check .
 ```
 
@@ -126,6 +126,16 @@ for pluggability.
 - **No test may construct a live `AnthropicProvider`.** On a machine with
   credentials resolved it would make a real billed call. Provider tests inject
   a stub client; the CLI's live path is not covered end to end on purpose.
+- **Model -> provider routing comes from the price tables, not a prefix
+  map.** A model is routed to whichever vendor's table prices it, so adding a
+  provider means adding its priced models and nothing else. A model priced by
+  two vendors is an error rather than a guess.
+- **OpenAI calls set `store=False`.** The Responses API retains responses
+  server-side by default, which would put an eval's prompts and every model
+  output into vendor-side storage as a side effect of measuring. Do not drop it.
+- **OpenAI has no separate thinking switch.** Reasoning *is* the effort knob,
+  so `thinking: false` maps to effort `none` and `thinking: true` requires an
+  explicit effort rather than an invented default.
 - **`.env` is allowlisted to credential variables, deliberately.** A file
   setting `ANTHROPIC_BASE_URL` would point every call at another endpoint, and
   `ANTHROPIC_PROFILE` could select a different organisation, while the run
@@ -142,7 +152,7 @@ for pluggability.
 
 ## Current state
 
-M1 complete. 163 tests passing, none touching the network and none requiring
+M1 complete, two providers. 195 tests passing, none touching the network and none requiring
 the `anthropic` extra to be installed.
 
 Written: `types.py`, `pareto.py`, `kappa.py`, `pricing.py`, `suite.py`,

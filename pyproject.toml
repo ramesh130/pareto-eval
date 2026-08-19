@@ -13,6 +13,9 @@ dependencies = [
 anthropic = [
     "anthropic>=0.122",
 ]
+openai = [
+    "openai>=3.3.0",
+]
 
 # Dev tooling lives in a PEP 735 dependency group, not an extra -- it is not
 # part of the published package, and uv installs the default group with a bare

@@ -74,6 +74,14 @@ def test_an_empty_value_is_not_applied(tmp_path):
     assert result.applied == ()
 
 
+def test_an_empty_credential_is_reported_as_the_reason_nothing_was_applied(tmp_path):
+    """Copying .env.example unfilled is the likeliest way to reach this, and a
+    bare "read .env" followed by "no credentials resolved" explains nothing."""
+    result = apply(write(tmp_path, "ANTHROPIC_API_KEY="), environ={})
+    assert result.empty == ("ANTHROPIC_API_KEY",)
+    assert "present but empty" in "\n".join(result.describe())
+
+
 def test_non_credential_keys_are_ignored_and_named(tmp_path):
     """ANTHROPIC_BASE_URL would point every call at another endpoint while the
     manifest still recorded 'provider: anthropic'."""
@@ -122,8 +130,13 @@ def test_what_happened_is_reportable(tmp_path):
 
 def test_the_allowlist_holds_only_credential_material():
     """A regression guard: adding BASE_URL or PROFILE here would let a file
-    change what is measured while the manifest still said otherwise."""
-    assert CREDENTIAL_KEYS == {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
+    change what is measured while the manifest still said otherwise. Widen it
+    only for a genuine credential, as OPENAI_API_KEY was."""
+    assert CREDENTIAL_KEYS == {
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "OPENAI_API_KEY",
+    }
 
 
 # --- the shipped example -----------------------------------------------------
@@ -132,4 +145,10 @@ def test_the_allowlist_holds_only_credential_material():
 def test_the_committed_example_parses_and_sets_nothing_when_copied_unfilled():
     example = Path(__file__).resolve().parent.parent / ".env.example"
     values = parse(example.read_text(encoding="utf-8"), origin=str(example))
-    assert values == {"ANTHROPIC_API_KEY": ""}
+
+    assert values, "the example should show at least one key"
+    # The property, not the exact key list: every entry is a credential the
+    # loader recognises, and every value is empty, so copying it verbatim
+    # cannot disable credentials the user already has.
+    assert set(values) <= CREDENTIAL_KEYS
+    assert all(v == "" for v in values.values())

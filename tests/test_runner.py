@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pareto_eval.cli import _provider_for, main
+from pareto_eval.cli import _providers_for, main
 from pareto_eval.providers.base import ProviderError, Request
 from pareto_eval.providers.fake import FakeProvider, FakeReply
 from pareto_eval.runner import RunAborted, read_results, run_suite
@@ -110,7 +110,7 @@ def test_an_unknown_variant_filter_is_rejected(tmp_path):
 def test_an_unpriceable_model_stops_the_run_before_the_first_call(tmp_path):
     suite = build_suite(tmp_path / "s", models=("gpt-9",))
     provider = correct_provider()
-    with pytest.raises(ValueError, match="no price recorded for model 'gpt-9'"):
+    with pytest.raises(ValueError, match="no provider prices model 'gpt-9'"):
         run_suite(suite, provider, out_dir=tmp_path / "runs")
     assert provider.requests == []
 
@@ -177,7 +177,8 @@ def test_the_manifest_records_the_suite_fingerprint_and_the_price_table(tmp_path
     manifest = json.loads((run.directory / "manifest.json").read_text())
     assert manifest["suite"]["fingerprint"] == suite.fingerprint
     assert manifest["suite"]["content_hash"] == suite.content_hash
-    assert manifest["price_table"]["as_of"] == "2026-08-19"
+    assert [t["provider"] for t in manifest["price_tables"]] == ["anthropic"]
+    assert manifest["price_tables"][0]["as_of"] == "2026-08-19"
     assert manifest["aggregation"]["latency_p95_ms"] == "p95, nearest-rank"
     assert manifest["status"] == "complete"
 
@@ -220,20 +221,21 @@ def test_the_dry_run_command_succeeds_without_an_api_key(tmp_path, capsys, monke
     assert "sonnet-low" in out and "sonnet-high" in out
 
 
-def test_a_dry_run_never_reaches_the_live_provider():
+def test_a_dry_run_never_reaches_a_live_provider(tmp_path):
     """The only CLI path the tests exercise. A live run is deliberately not
     covered end to end: on a machine with credentials resolved it would make a
     real billed call, which no test may do."""
-    args = argparse.Namespace(dry_run=True)
-    assert isinstance(_provider_for(args), FakeProvider)
+    suite = build_suite(tmp_path / "s")
+    args = argparse.Namespace(dry_run=True, variants=None)
+    assert isinstance(_providers_for(args, suite), FakeProvider)
 
 
 def test_a_provider_that_cannot_be_built_exits_nonzero_with_its_reason(tmp_path, capsys,
                                                                       monkeypatch):
-    def refuse(_args):
+    def refuse(_args, _suite):
         raise ProviderError("no Anthropic credentials resolved")
 
-    monkeypatch.setattr("pareto_eval.cli._provider_for", refuse)
+    monkeypatch.setattr("pareto_eval.cli._providers_for", refuse)
     repo = Path(__file__).resolve().parent.parent
     code = main(["run", str(repo / "suites" / "smoke"), "--out", str(tmp_path)])
 
@@ -247,3 +249,47 @@ def test_running_a_suite_that_needs_m2_scorers_fails_with_a_specific_message(tmp
     code = main(["run", str(repo / "suites" / "example"), "--dry-run", "--out", str(tmp_path)])
     assert code == 1
     assert "llm_judge" in capsys.readouterr().err
+
+
+# --- routing across vendors --------------------------------------------------
+
+
+def test_one_run_can_mix_vendors_on_a_single_frontier(tmp_path):
+    """The seam's whole purpose: quality, cost and latency compared across
+    providers, which is the comparison a scalar score cannot express."""
+    suite = build_suite(tmp_path / "s", models=("claude-sonnet-5", "gpt-5.6-luna"))
+    anthropic, openai = correct_provider(), correct_provider()
+
+    run = run_suite(
+        suite,
+        {"anthropic": anthropic, "openai": openai},
+        out_dir=tmp_path / "runs",
+    )
+
+    assert [p.variant_id for p in run.points] == ["v0", "v1"]
+    assert len(anthropic.requests) == 2 and len(openai.requests) == 2
+
+    manifest = json.loads((run.directory / "manifest.json").read_text())
+    assert manifest["providers"] == ["anthropic", "openai"]
+    assert [t["provider"] for t in manifest["price_tables"]] == ["anthropic", "openai"]
+    assert [v["provider"] for v in manifest["variants"]] == ["anthropic", "openai"]
+
+
+def test_a_missing_provider_names_the_vendor_it_needed(tmp_path):
+    suite = build_suite(tmp_path / "s", models=("gpt-5.6-luna",))
+    with pytest.raises(ValueError, match="needs the 'openai' provider"):
+        run_suite(suite, {"anthropic": correct_provider()}, out_dir=tmp_path / "runs")
+
+
+def test_a_single_provider_still_serves_every_variant(tmp_path):
+    """How the fake is used in dry runs: no routing, one provider for all."""
+    suite = build_suite(tmp_path / "s", models=("claude-sonnet-5", "gpt-5.6-luna"))
+    provider = correct_provider()
+    run = run_suite(suite, provider, out_dir=tmp_path / "runs")
+    assert len(provider.requests) == 4 and len(run.points) == 2
+
+
+def test_each_row_records_which_vendor_answered(tmp_path):
+    suite = build_suite(tmp_path / "s", models=("gpt-5.6-luna",))
+    run = run_suite(suite, {"openai": correct_provider()}, out_dir=tmp_path / "runs")
+    assert {r.meta["provider"] for r in run.results} == {"openai"}

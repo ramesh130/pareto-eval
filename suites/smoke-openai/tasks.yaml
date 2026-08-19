@@ -1,0 +1,64 @@
+# The OpenAI mirror of suites/smoke -- same tasks, same shape, one vendor
+# swapped, so the two are directly comparable.
+#
+# Deliberately tiny and exact_match only: it is the suite that can execute end
+# to end today, and it exists so the harness is demonstrable without waiting on
+# the M2 scorers. `suites/example` remains the format reference and covers the
+# scorers that are not built yet.
+#
+# gpt-5.6-luna is the cheapest current reasoning model at $0.20/$1.20 per
+# Mtok, which keeps a demo run in fractions of a cent.
+#
+# The two variants are the same model at two effort levels. That is the
+# sharpest possible frontier demo -- one knob, moving quality, cost and latency
+# in different directions, with nothing else varying to explain it away.
+suite: smoke-openai
+version: 2
+
+defaults:
+  # 2048 rather than something tighter because thinking tokens count against
+  # this budget. At effort: high the model can spend hundreds of tokens
+  # reasoning about a one-line arithmetic question, and a truncated answer
+  # scores 0 -- which would read as a quality difference between the variants
+  # when it is really the budget strangling one of them. The tasks want
+  # single-token answers, so a generous ceiling costs almost nothing on output
+  # actually generated.
+  max_tokens: 2048
+  thinking: true
+
+variants:
+  - id: luna-low
+    model: gpt-5.6-luna
+    prompt: prompts/terse.md
+    effort: low
+  - id: luna-high
+    model: gpt-5.6-luna
+    prompt: prompts/terse.md
+    effort: high
+
+tasks:
+  - id: invoice-total
+    input: |
+      Invoice #4471. Subtotal $1,200.00. Tax $120.00. Total $1,320.00.
+      Return only the total as a number, with two decimal places.
+    scorer: exact_match
+    expected: "1320.00"
+
+  - id: unit-conversion
+    input: "How many centimetres are in 2.5 metres? Answer with the number only."
+    scorer: exact_match
+    expected: "250"
+
+  - id: capital-city
+    input: "What is the capital of Australia? Answer with the city name only."
+    scorer: exact_match
+    expected: "Canberra"
+
+  - id: list-length
+    input: |
+      How many items are in this list? Answer with the number only.
+      - manifest parser
+      - cold start
+      - Android 8 support
+    scorer: exact_match
+    expected: "3"
