@@ -65,7 +65,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 195 passing at M1
+uv run pytest       # 205 passing at M1
 uv run ruff check .
 ```
 
@@ -126,6 +126,18 @@ for pluggability.
 - **No test may construct a live `AnthropicProvider`.** On a machine with
   credentials resolved it would make a real billed call. Provider tests inject
   a stub client; the CLI's live path is not covered end to end on purpose.
+- **Execution order still biases the latency axis. A latency-only domination
+  may not be real.** Variants run variant-major, so the same one always takes
+  the first slot and pays whatever ramp remains after the warm-up. Measured on
+  three live runs of two identical configurations: pooled by position, first
+  slot 1396ms vs second 944ms; reversing the variant order flipped which point
+  the tool called dominated. Do not trust a domination that rests only on
+  latency on a short suite until this is fixed -- see ROADMAP "Parked".
+- **A warm-up call per provider is discarded before measuring**, persisted as
+  a row with `meta["warmup"]` and filtered out by `aggregate()`. It is kept on
+  disk because it cost money and no spend should be missing from the raw rows;
+  it is filtered in `aggregate` rather than in the runner so re-aggregating
+  from disk cannot fold it back in. It doubles as a preflight.
 - **Model -> provider routing comes from the price tables, not a prefix
   map.** A model is routed to whichever vendor's table prices it, so adding a
   provider means adding its priced models and nothing else. A model priced by
@@ -152,7 +164,7 @@ for pluggability.
 
 ## Current state
 
-M1 complete, two providers. 195 tests passing, none touching the network and none requiring
+M1 complete, two providers. 205 tests passing, none touching the network and none requiring
 the `anthropic` extra to be installed.
 
 Written: `types.py`, `pareto.py`, `kappa.py`, `pricing.py`, `suite.py`,

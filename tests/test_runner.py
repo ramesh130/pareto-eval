@@ -50,10 +50,16 @@ def build_suite(tmp_path, *, models=("claude-sonnet-5", "claude-haiku-4-5"), sco
 
 
 def correct_provider(latency_ms=100.0):
+    # ANSWERS.get, not ANSWERS[...]: the runner warms each provider with a
+    # "ping" before measuring, and that is not one of the suite's tasks.
     return FakeProvider(
-        lambda r: FakeReply(text=ANSWERS[r.user], tokens_in=100, tokens_out=10,
+        lambda r: FakeReply(text=ANSWERS.get(r.user, "warm"), tokens_in=100, tokens_out=10,
                             latency_ms=latency_ms)
     )
+
+
+def task_requests(provider):
+    return [r for r in provider.requests if r.user != "ping"]
 
 
 # --- a run end to end --------------------------------------------------------
@@ -95,7 +101,7 @@ def test_only_the_requested_variants_run(tmp_path):
     run = run_suite(suite, provider, out_dir=tmp_path / "runs", variants=["v1"])
 
     assert [p.variant_id for p in run.points] == ["v1"]
-    assert len(provider.requests) == 2
+    assert len(task_requests(provider)) == 2
 
 
 def test_an_unknown_variant_filter_is_rejected(tmp_path):
@@ -132,6 +138,8 @@ def test_rows_completed_before_a_failure_are_still_on_disk(tmp_path):
     calls = {"n": 0}
 
     def flaky(request: Request) -> FakeReply:
+        if request.user == "ping":
+            return FakeReply(text="warm")
         calls["n"] += 1
         if calls["n"] == 3:
             return FakeReply(text="", error="529 overloaded")
@@ -141,7 +149,7 @@ def test_rows_completed_before_a_failure_are_still_on_disk(tmp_path):
     with pytest.raises(RunAborted) as excinfo:
         run_suite(suite, FakeProvider(flaky), out_dir=tmp_path / "runs")
 
-    rows = read_results(excinfo.value.directory)
+    rows = [r for r in read_results(excinfo.value.directory) if r.task_id != "__warmup__"]
     assert [r.task_id for r in rows] == ["sum", "capital", "sum"]
     assert [r.error for r in rows[:2]] == [None, None]
     assert rows[2].error == "529 overloaded"
@@ -164,6 +172,7 @@ def test_a_failure_stops_the_run_rather_than_paying_for_the_rest(tmp_path):
     with pytest.raises(RunAborted):
         run_suite(suite, provider, out_dir=tmp_path / "runs")
 
+    # The warm-up is the first call, so a broken provider costs exactly one.
     assert len(provider.requests) == 1
 
 
@@ -188,8 +197,9 @@ def test_raw_rows_can_be_re_read_without_re_running(tmp_path):
     run = run_suite(suite, correct_provider(), out_dir=tmp_path / "runs")
 
     rows = read_results(run.directory)
-    assert len(rows) == 4
-    assert rows == list(run.results)
+    measured = [r for r in rows if r.task_id != "__warmup__"]
+    assert len(measured) == 4
+    assert measured == list(run.results)
 
 
 def test_run_directories_sort_chronologically(tmp_path):
@@ -267,7 +277,7 @@ def test_one_run_can_mix_vendors_on_a_single_frontier(tmp_path):
     )
 
     assert [p.variant_id for p in run.points] == ["v0", "v1"]
-    assert len(anthropic.requests) == 2 and len(openai.requests) == 2
+    assert len(task_requests(anthropic)) == 2 and len(task_requests(openai)) == 2
 
     manifest = json.loads((run.directory / "manifest.json").read_text())
     assert manifest["providers"] == ["anthropic", "openai"]
@@ -286,10 +296,78 @@ def test_a_single_provider_still_serves_every_variant(tmp_path):
     suite = build_suite(tmp_path / "s", models=("claude-sonnet-5", "gpt-5.6-luna"))
     provider = correct_provider()
     run = run_suite(suite, provider, out_dir=tmp_path / "runs")
-    assert len(provider.requests) == 4 and len(run.points) == 2
+    assert len(task_requests(provider)) == 4 and len(run.points) == 2
 
 
 def test_each_row_records_which_vendor_answered(tmp_path):
     suite = build_suite(tmp_path / "s", models=("gpt-5.6-luna",))
     run = run_suite(suite, {"openai": correct_provider()}, out_dir=tmp_path / "runs")
     assert {r.meta["provider"] for r in run.results} == {"openai"}
+
+
+# --- warm-up -----------------------------------------------------------------
+
+
+def test_each_provider_is_warmed_before_anything_is_measured(tmp_path):
+    """The first call of a run pays TLS and connection setup. On a short suite
+    that lands in p95 and can decide the latency axis on its own -- it did, on
+    this harness's first real run, inventing a domination out of a cold socket.
+    """
+    suite = build_suite(tmp_path / "s", models=("claude-sonnet-5", "gpt-5.6-luna"))
+    anthropic, openai = correct_provider(), correct_provider()
+    run_suite(suite, {"anthropic": anthropic, "openai": openai}, out_dir=tmp_path / "runs")
+
+    assert [r.user for r in anthropic.requests][0] == "ping"
+    assert [r.user for r in openai.requests][0] == "ping"
+
+
+def test_the_warm_up_uses_the_variants_own_knobs_but_a_small_ceiling(tmp_path):
+    suite = build_suite(tmp_path / "s", models=("claude-sonnet-5",))
+    provider = correct_provider()
+    run_suite(suite, provider, out_dir=tmp_path / "runs")
+
+    warmup = provider.requests[0]
+    assert warmup.model == "claude-sonnet-5"
+    assert warmup.max_tokens == 64
+
+
+def test_the_warm_up_is_persisted_rather_than_discarded(tmp_path):
+    """It cost money. No spend should be missing from the raw rows."""
+    suite = build_suite(tmp_path / "s", models=("claude-sonnet-5",))
+    run = run_suite(suite, correct_provider(), out_dir=tmp_path / "runs")
+
+    rows = read_results(run.directory)
+    warmups = [r for r in rows if r.task_id == "__warmup__"]
+    assert len(warmups) == 1
+    assert warmups[0].meta["warmup"] is True
+    assert warmups[0].cost_usd > 0
+
+
+def test_the_warm_up_is_kept_out_of_the_operating_point(tmp_path):
+    suite = build_suite(tmp_path / "s", models=("claude-sonnet-5",))
+    run = run_suite(suite, correct_provider(), out_dir=tmp_path / "runs")
+
+    point = run.points[0]
+    assert point.n_tasks == 2
+    assert point.meta["warmup_rows_excluded"] == 0  # already filtered before aggregation
+
+
+def test_re_aggregating_from_disk_cannot_fold_the_warm_up_back_in(tmp_path):
+    """read_results returns every row, warm-ups included, so aggregation has
+    to filter them itself or an offline re-run would double-count."""
+    suite = build_suite(tmp_path / "s", models=("claude-sonnet-5",))
+    run = run_suite(suite, correct_provider(), out_dir=tmp_path / "runs")
+
+    from pareto_eval.aggregate import aggregate_all
+
+    reaggregated = aggregate_all(read_results(run.directory))
+    assert [p.values for p in reaggregated] == [p.values for p in run.points]
+
+
+def test_a_warm_up_failure_aborts_before_any_task_is_paid_for(tmp_path):
+    suite = build_suite(tmp_path / "s", models=("claude-sonnet-5",))
+    provider = FakeProvider(lambda r: FakeReply(text="", error="401 bad key"))
+
+    with pytest.raises(RunAborted, match="__warmup__"):
+        run_suite(suite, provider, out_dir=tmp_path / "runs")
+    assert len(provider.requests) == 1

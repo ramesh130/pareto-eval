@@ -31,7 +31,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from .aggregate import AGGREGATION, aggregate_all
 from .pricing import PriceTable, default_price_tables, provider_for_model
@@ -40,6 +40,15 @@ from .scorers import score_with
 from .suite import Suite, Variant
 from .types import OperatingPoint, RunResult
 from .version import __version__
+
+# One discarded call per provider before measurement begins. The first call
+# of a run pays TLS and connection setup, and on a short suite that lands in
+# p95 and can decide the latency axis on its own -- which is exactly what
+# happened on this harness's first real run, manufacturing a domination out of
+# a cold socket. The warm-up doubles as a preflight: a request shape the API
+# rejects fails here, before the measured tasks are paid for.
+WARMUP_TASK_ID = "__warmup__"
+WARMUP_MAX_TOKENS = 64
 
 RESULTS_FILE = "results.jsonl"
 MANIFEST_FILE = "manifest.json"
@@ -113,6 +122,49 @@ def run_suite(
 
     results: list[RunResult] = []
     results_path = directory / RESULTS_FILE
+
+    for vendor in sorted({vendors[v.model] for v in selected}):
+        variant = next(v for v in selected if vendors[v.model] == vendor)
+        request = Request(
+            model=variant.model,
+            system=variant.prompt,
+            user="ping",
+            # The variant's own knobs, so the warm-up exercises the same
+            # request shape; only the ceiling is cut, to keep it near-free.
+            max_tokens=min(variant.max_tokens, WARMUP_MAX_TOKENS),
+            effort=variant.effort,
+            thinking=variant.thinking,
+        )
+        try:
+            completion = routes[variant.id].complete(request)
+        except ProviderError as exc:
+            _abort(
+                directory, manifest, results_path, variant.id, WARMUP_TASK_ID, exc, len(results)
+            )
+
+        price = rates[variant.model]
+        # Persisted, not discarded: the call cost money, and no spend should be
+        # missing from the raw rows. Aggregation filters it back out.
+        _append_row(
+            results_path,
+            RunResult(
+                variant_id=variant.id,
+                task_id=WARMUP_TASK_ID,
+                output=completion.text,
+                score=0.0,
+                cost_usd=price.cost_usd(
+                    tokens_in=completion.tokens_in,
+                    tokens_out=completion.tokens_out,
+                    cache_read_tokens=completion.cache_read_tokens,
+                    cache_write_tokens=completion.cache_write_tokens,
+                ),
+                latency_ms=completion.latency_ms,
+                tokens_in=completion.tokens_in,
+                tokens_out=completion.tokens_out,
+                meta={"warmup": True, "provider": vendor, "model": variant.model},
+            ),
+        )
+
     for variant in selected:
         for task in suite.tasks:
             request = Request(
@@ -126,25 +178,9 @@ def run_suite(
             try:
                 completion = routes[variant.id].complete(request)
             except ProviderError as exc:
-                failed = RunResult(
-                    variant_id=variant.id,
-                    task_id=task.id,
-                    output="",
-                    score=0.0,
-                    cost_usd=0.0,
-                    latency_ms=0.0,
-                    error=str(exc),
+                _abort(
+                    directory, manifest, results_path, variant.id, task.id, exc, len(results)
                 )
-                _append_row(results_path, failed)
-                _write_json(
-                    directory / MANIFEST_FILE,
-                    {**manifest, "finished_at": _utc_now(), "status": "aborted"},
-                )
-                raise RunAborted(
-                    f"variant {variant.id!r} task {task.id!r} failed: {exc}. "
-                    f"{len(results)} completed row(s) kept in {directory}.",
-                    directory,
-                ) from exc
 
             price = rates[variant.model]
             result = RunResult(
@@ -233,6 +269,42 @@ def _make_run_dir(root: Path) -> Path:
     return directory
 
 
+def _abort(
+    directory: Path,
+    manifest: dict[str, Any],
+    results_path: Path,
+    variant_id: str,
+    task_id: str,
+    exc: ProviderError,
+    completed: int,
+) -> NoReturn:
+    """Persist the failed row, mark the manifest, and stop the run.
+
+    Continuing would spend money on a result aggregation already refuses.
+    """
+    _append_row(
+        results_path,
+        RunResult(
+            variant_id=variant_id,
+            task_id=task_id,
+            output="",
+            score=0.0,
+            cost_usd=0.0,
+            latency_ms=0.0,
+            error=str(exc),
+        ),
+    )
+    _write_json(
+        directory / MANIFEST_FILE,
+        {**manifest, "finished_at": _utc_now(), "status": "aborted"},
+    )
+    raise RunAborted(
+        f"variant {variant_id!r} task {task_id!r} failed: {exc}. "
+        f"{completed} completed row(s) kept in {directory}.",
+        directory,
+    ) from exc
+
+
 def _route(
     providers: Provider | Mapping[str, Provider], vendor: str, variant: Variant
 ) -> Provider:
@@ -300,6 +372,12 @@ def _build_manifest(
             if name in {vendors[v.model] for v in variants}
         ],
         "aggregation": dict(AGGREGATION),
+        "warmup": {
+            "per_provider_calls": 1,
+            "max_tokens": WARMUP_MAX_TOKENS,
+            "task_id": WARMUP_TASK_ID,
+            "note": "persisted as rows, excluded from the operating point",
+        },
     }
 
 

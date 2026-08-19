@@ -122,6 +122,45 @@ trade rather than merged as a win.
       the frontier, the kappa argument, real numbers
 - [ ] README updated with actual results
 
+## Parked
+
+Known, measured, and deliberately not yet fixed -- these want a better answer
+than the obvious one.
+
+### Execution order biases the latency axis
+
+Variants run variant-major, so the same variant always takes the first slot of
+the run and pays whatever connection and server-side ramp survives the
+warm-up. On a short suite, where p95 nearest-rank is the maximum, one slow
+call decides the axis.
+
+Measured on three live runs of two configurations that are provably identical
+(same model, same tokens, same cost, zero reasoning tokens at either effort):
+
+| run | ran 1st | median | ran 2nd | median |
+|---|---|---|---|---|
+| 1 | luna-low | 1582 ms | luna-high | 938 ms |
+| 2 | luna-low | 1299 ms | luna-high | 987 ms |
+| 3 | luna-high | 962 ms | luna-low | 928 ms |
+
+Pooled by position: first 1396 ms, second 944 ms. Reversing the variant order
+flipped which point the harness called dominated. The effect follows the slot,
+not the variant, and the discarded warm-up call reduced it without removing it.
+
+Round-robin rotation would balance the bias across variants rather than
+concentrate it, which is the obvious fix and not obviously the right one -- it
+spreads noise instead of removing it, and says nothing about how much latency
+difference is real. Directions worth weighing:
+
+- Repetitions per (variant, task) with a per-variant median, so the axis has a
+  sampling distribution behind it rather than one draw
+- Randomised order with the seed recorded, unbiased in expectation and
+  reproducible
+- Treat position as a covariate and report it alongside the axis
+- **Refuse to report a domination resting solely on latency when the sample
+  cannot support it** -- the same argument as the kappa gate: an unvalidated
+  instrument should decline to answer rather than answer confidently
+
 ## Deliberately out of scope
 
 - Distributed or parallel execution — n is tens of configurations, not millions

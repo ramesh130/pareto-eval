@@ -18,6 +18,15 @@ averaged, averaging what should be a percentile -- and none of them need a
 model to reproduce. Keeping this pure means every rule is tested against
 hand-built rows.
 
+WARM-UP ROWS ARE EXCLUDED
+-------------------------
+The first call of a run pays TLS and connection setup, and on a short suite
+that single cold measurement can decide the whole latency axis -- it did, on
+the first real run this harness ever made. The runner therefore discards a
+warm-up call per provider. Those rows are still persisted, because money was
+spent and no spend should be missing from the raw rows, but they are filtered
+out here so re-aggregating from disk cannot silently fold them back in.
+
 P95 ON A SHORT SUITE
 --------------------
 Nearest-rank, so the reported value is always a latency that actually
@@ -60,13 +69,25 @@ def percentile_nearest_rank(values: Sequence[float], q: float) -> tuple[float, i
     return ordered[rank - 1], rank
 
 
+def is_warmup(result: RunResult) -> bool:
+    return bool(result.meta.get("warmup"))
+
+
+def measured_rows(results: Sequence[RunResult]) -> list[RunResult]:
+    """The rows an operating point is built from: everything but warm-ups."""
+    return [r for r in results if not is_warmup(r)]
+
+
 def aggregate(
     results: Sequence[RunResult],
     *,
     meta: Mapping[str, Any] | None = None,
 ) -> OperatingPoint:
     """Aggregate one variant's rows into its operating point."""
-    _reject_empty(results)
+    warmups = len(results) - len(measured_rows(results))
+    results = measured_rows(results)
+
+    _reject_empty(results, warmups)
     variant_id = _single_variant(results)
     _reject_errors(results, variant_id)
     _reject_duplicate_tasks(results, variant_id)
@@ -90,6 +111,7 @@ def aggregate(
             "latency_max_ms": max(latencies),
             "tokens_in": sum(r.tokens_in for r in results),
             "tokens_out": sum(r.tokens_out for r in results),
+            "warmup_rows_excluded": warmups,
             **(meta or {}),
         },
     )
@@ -102,7 +124,7 @@ def aggregate_all(
 ) -> list[OperatingPoint]:
     """One operating point per variant, in first-seen order."""
     grouped: dict[str, list[RunResult]] = {}
-    for result in results:
+    for result in measured_rows(results):
         grouped.setdefault(result.variant_id, []).append(result)
     if not grouped:
         raise ValueError("cannot aggregate an empty run")
@@ -118,9 +140,14 @@ def aggregate_all(
     return [aggregate(rows, meta=meta) for rows in grouped.values()]
 
 
-def _reject_empty(results: Sequence[RunResult]) -> None:
-    if not results:
-        raise ValueError("cannot aggregate zero results into an operating point")
+def _reject_empty(results: Sequence[RunResult], warmups: int = 0) -> None:
+    if results:
+        return
+    if warmups:
+        raise ValueError(
+            f"every row was a warm-up ({warmups}); there is nothing measured to aggregate"
+        )
+    raise ValueError("cannot aggregate zero results into an operating point")
 
 
 def _single_variant(results: Sequence[RunResult]) -> str:

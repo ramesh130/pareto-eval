@@ -4,6 +4,12 @@ from pareto_eval.aggregate import aggregate, aggregate_all, percentile_nearest_r
 from pareto_eval.types import RunResult
 
 
+def warmup_row(variant="v", cost=0.01, latency=5000.0):
+    r = row(variant=variant, task="__warmup__", score=0.0, cost=cost, latency=latency)
+    r.meta["warmup"] = True
+    return r
+
+
 def row(variant="v", task="t", score=1.0, cost=0.10, latency=100.0, error=None):
     return RunResult(
         variant_id=variant,
@@ -149,3 +155,38 @@ def test_the_point_records_how_it_was_computed():
 def test_caller_metadata_is_carried_onto_the_point():
     point = aggregate([row()], meta={"dry_run": True})
     assert point.meta["dry_run"] is True
+
+
+# --- warm-up rows ------------------------------------------------------------
+
+
+def test_a_warm_up_row_does_not_reach_the_operating_point():
+    """A cold first call is connection setup, not a measurement of the model.
+    Leaving it in let it decide p95 on a short suite."""
+    point = aggregate([warmup_row(latency=5000.0), row(task="a"), row(task="b")])
+
+    assert point.n_tasks == 2
+    assert point.values["latency_p95_ms"] == 100.0
+    assert point.meta["warmup_rows_excluded"] == 1
+
+
+def test_warm_up_cost_is_not_charged_to_the_cost_axis():
+    """The axis is the bill for one full run of the suite; a warm-up is
+    harness overhead, and charging it would inflate whichever vendor went
+    first. The row still exists on disk, so the spend is not hidden."""
+    point = aggregate([warmup_row(cost=0.99), row(task="a", cost=0.10)])
+    assert point.values["cost_usd"] == pytest.approx(0.10)
+
+
+def test_a_run_of_nothing_but_warm_ups_says_so():
+    with pytest.raises(ValueError, match="every row was a warm-up"):
+        aggregate([warmup_row()])
+
+
+def test_warm_ups_do_not_upset_the_equal_task_count_check():
+    rows = [
+        warmup_row(variant="a"),
+        row(variant="a", task="t1"),
+        row(variant="b", task="t1"),
+    ]
+    assert [p.variant_id for p in aggregate_all(rows)] == ["a", "b"]
