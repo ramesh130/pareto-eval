@@ -1,0 +1,311 @@
+"""Executing a suite.
+
+WHAT HAPPENS BEFORE THE FIRST CALL
+----------------------------------
+Everything that can be checked is checked while it is still free: the suite
+parses, every scorer it names is built, every model it names has a price on the
+run date, and every variant filter matches something. A run that was going to
+fail on task 31 fails before task 1, because by task 31 the first thirty have
+already been paid for.
+
+RAW ROWS ARE WRITTEN AS THEY LAND
+---------------------------------
+Each `RunResult` is appended to `results.jsonl` the moment it completes, not
+batched at the end. Re-running costs money; re-aggregating is free. A crash at
+task 40 of 50 must leave 39 rows on disk, and it does.
+
+A FAILED CALL STOPS THE RUN
+---------------------------
+Aggregation refuses to build an operating point from a run containing an
+errored task, so continuing past the first failure spends money on a result
+that is already known to be unusable. The error row is persisted first, then
+the run aborts naming the directory -- the completed rows keep their value for
+a targeted re-run.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+from .aggregate import AGGREGATION, aggregate_all
+from .pricing import PriceTable, default_price_table
+from .providers.base import Provider, ProviderError, Request
+from .scorers import score_with
+from .suite import Suite, Variant
+from .types import OperatingPoint, RunResult
+from .version import __version__
+
+RESULTS_FILE = "results.jsonl"
+MANIFEST_FILE = "manifest.json"
+POINTS_FILE = "points.json"
+
+
+class RunAborted(RuntimeError):
+    """A call failed. The rows completed so far are on disk at `directory`."""
+
+    def __init__(self, message: str, directory: Path) -> None:
+        super().__init__(message)
+        self.directory = directory
+
+
+@dataclass(frozen=True)
+class Run:
+    run_id: str
+    directory: Path
+    suite: Suite
+    results: tuple[RunResult, ...]
+    points: tuple[OperatingPoint, ...]
+    dry_run: bool
+
+
+def run_suite(
+    suite: Suite,
+    provider: Provider,
+    *,
+    out_dir: str | Path = "runs",
+    price_table: PriceTable | None = None,
+    variants: Sequence[str] | None = None,
+    run_date: date | None = None,
+    dry_run: bool = False,
+) -> Run:
+    prices = price_table or default_price_table()
+    when = run_date or date.today()
+
+    selected = _select_variants(suite, variants)
+    _reject_unimplemented_scorers(suite)
+    # Priced up front so an unknown or unpriceable model costs nothing to find.
+    rates = {v.model: prices.price_for(v.model, when) for v in selected}
+
+    directory = _make_run_dir(Path(out_dir))
+    run_id = directory.name
+    started = _utc_now()
+
+    manifest = _build_manifest(
+        run_id=run_id,
+        suite=suite,
+        variants=selected,
+        provider=provider,
+        prices=prices,
+        when=when,
+        started=started,
+        dry_run=dry_run,
+    )
+    _write_json(directory / MANIFEST_FILE, manifest)
+
+    results: list[RunResult] = []
+    results_path = directory / RESULTS_FILE
+    for variant in selected:
+        for task in suite.tasks:
+            request = Request(
+                model=variant.model,
+                system=variant.prompt,
+                user=task.input,
+                max_tokens=variant.max_tokens,
+                effort=variant.effort,
+                thinking=variant.thinking,
+            )
+            try:
+                completion = provider.complete(request)
+            except ProviderError as exc:
+                failed = RunResult(
+                    variant_id=variant.id,
+                    task_id=task.id,
+                    output="",
+                    score=0.0,
+                    cost_usd=0.0,
+                    latency_ms=0.0,
+                    error=str(exc),
+                )
+                _append_row(results_path, failed)
+                _write_json(
+                    directory / MANIFEST_FILE,
+                    {**manifest, "finished_at": _utc_now(), "status": "aborted"},
+                )
+                raise RunAborted(
+                    f"variant {variant.id!r} task {task.id!r} failed: {exc}. "
+                    f"{len(results)} completed row(s) kept in {directory}.",
+                    directory,
+                ) from exc
+
+            price = rates[variant.model]
+            result = RunResult(
+                variant_id=variant.id,
+                task_id=task.id,
+                output=completion.text,
+                score=score_with(task.scorer, completion.text, task.expectation),
+                cost_usd=price.cost_usd(
+                    tokens_in=completion.tokens_in,
+                    tokens_out=completion.tokens_out,
+                    cache_read_tokens=completion.cache_read_tokens,
+                    cache_write_tokens=completion.cache_write_tokens,
+                ),
+                latency_ms=completion.latency_ms,
+                tokens_in=completion.tokens_in,
+                tokens_out=completion.tokens_out,
+                meta={
+                    "model": variant.model,
+                    "scorer": task.scorer,
+                    "effort": variant.effort,
+                    "thinking": variant.thinking,
+                    "max_tokens": variant.max_tokens,
+                    "stop_reason": completion.stop_reason,
+                    "cache_read_tokens": completion.cache_read_tokens,
+                    "cache_write_tokens": completion.cache_write_tokens,
+                    "price_effective_from": _isoformat(price.effective_from),
+                    **dict(completion.meta),
+                },
+            )
+            _append_row(results_path, result)
+            results.append(result)
+
+    points = aggregate_all(
+        results,
+        meta={"suite": suite.fingerprint, "run_id": run_id, "dry_run": dry_run},
+    )
+    _write_json(directory / POINTS_FILE, [asdict(p) for p in points])
+    _write_json(
+        directory / MANIFEST_FILE,
+        {**manifest, "finished_at": _utc_now(), "status": "complete"},
+    )
+
+    return Run(
+        run_id=run_id,
+        directory=directory,
+        suite=suite,
+        results=tuple(results),
+        points=tuple(points),
+        dry_run=dry_run,
+    )
+
+
+def _select_variants(suite: Suite, wanted: Sequence[str] | None) -> tuple[Variant, ...]:
+    if wanted is None:
+        return suite.variants
+    known = {v.id: v for v in suite.variants}
+    unknown = sorted(set(wanted) - set(known))
+    if unknown:
+        raise ValueError(
+            f"suite {suite.name!r} has no variant(s) {unknown}; it defines {sorted(known)}"
+        )
+    return tuple(known[v] for v in wanted)
+
+
+def _reject_unimplemented_scorers(suite: Suite) -> None:
+    missing = suite.unimplemented_scorers()
+    if missing:
+        raise ValueError(
+            f"suite {suite.fingerprint} uses scorer(s) {missing}, which are declared but "
+            "not built yet. Refusing to run: skipping those tasks would produce an "
+            "operating point over a different task set than the suite describes."
+        )
+
+
+def _make_run_dir(root: Path) -> Path:
+    """`runs/20260819T171000Z/` -- UTC, so it sorts chronologically anywhere."""
+    root.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    directory = root / stamp
+    suffix = 1
+    while directory.exists():
+        directory = root / f"{stamp}-{suffix}"
+        suffix += 1
+    directory.mkdir()
+    return directory
+
+
+def _build_manifest(
+    *,
+    run_id: str,
+    suite: Suite,
+    variants: Sequence[Variant],
+    provider: Provider,
+    prices: PriceTable,
+    when: date,
+    started: str,
+    dry_run: bool,
+) -> dict[str, Any]:
+    return {
+        "run_id": run_id,
+        "started_at": started,
+        "finished_at": None,
+        "status": "running",
+        "dry_run": dry_run,
+        "harness_version": __version__,
+        "git_sha": _git_sha(),
+        "provider": provider.name,
+        "priced_as_of_run_date": when.isoformat(),
+        "suite": {
+            "name": suite.name,
+            "version": suite.version,
+            "content_hash": suite.content_hash,
+            "fingerprint": suite.fingerprint,
+            "path": str(suite.path),
+            "n_tasks": len(suite.tasks),
+        },
+        "variants": [
+            {
+                "id": v.id,
+                "model": v.model,
+                "prompt": v.prompt_path.name,
+                "max_tokens": v.max_tokens,
+                "effort": v.effort,
+                "thinking": v.thinking,
+            }
+            for v in variants
+        ],
+        "price_table": {
+            "provider": prices.provider,
+            "source": prices.source,
+            "as_of": prices.as_of.isoformat(),
+            "stale_after": prices.stale_after.isoformat(),
+        },
+        "aggregation": dict(AGGREGATION),
+    }
+
+
+def _append_row(path: Path, result: RunResult) -> None:
+    """Append and flush. An unflushed row is a row that a crash loses."""
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(asdict(result), ensure_ascii=False) + "\n")
+        handle.flush()
+
+
+def _write_json(path: Path, payload: Any) -> None:
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def read_results(directory: str | Path) -> list[RunResult]:
+    """Re-read the raw rows. Re-aggregating is free; re-running is not."""
+    path = Path(directory) / RESULTS_FILE
+    if not path.is_file():
+        raise ValueError(f"{path}: no results to read")
+    return [RunResult(**json.loads(line)) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _isoformat(value: date | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _git_sha() -> str | None:
+    """Best effort. Reproducibility is the goal; a missing repo is not an error."""
+    try:
+        completed = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return completed.stdout.strip() or None

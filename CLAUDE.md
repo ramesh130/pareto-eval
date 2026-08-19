@@ -49,7 +49,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 22 passing at M0
+uv run pytest       # 117 passing at M1
 uv run ruff check .
 ```
 
@@ -79,8 +79,36 @@ for pluggability.
   pass/fail. Wrong for ordered labels — that needs weighted kappa, not
   currently implemented.
 
+- **Nearest-rank p95 excludes the single worst sample once n >= 20.** On a
+  20-task suite p95 is rank 19, so one freak-slow task sits above the line.
+  This is what a percentile is, not a bug -- `latency_max_ms` and `p95_rank`
+  are recorded alongside it so nobody has to guess. Do not "fix" it by
+  interpolating: an interpolated p95 reports a latency that never occurred.
+- **The price table expires.** `stale_after` in `prices/anthropic.yaml` makes
+  lookups raise once passed. That is deliberate -- extend it by re-verifying
+  the rates against the source, never by editing the date alone.
+- **Model ids are exact and undated.** `claude-haiku-4-5`, not
+  `claude-haiku-4-5-20251001`. A dated id looks close enough to work and
+  prices nothing, which would silently zero a whole variant's cost axis.
+- **`aggregate()` refuses a run containing an errored task.** Scoring the
+  error 0.0 would turn an infrastructure failure into a quality regression;
+  dropping it would build the point from a different task set than the other
+  variants used. Neither is detectable downstream.
+- **A `--dry-run` point is not a result.** The fake provider answers with a
+  marker string, so quality is 0 because nothing was answered. Points carry
+  `meta["dry_run"]`; anything that compares runs must check it.
+
 ## Current state
 
-M0 complete: `types.py`, `pareto.py`, `kappa.py`, 22 tests passing.
-Not written: runner, suite loader, scorers, providers, reporting, CI gate.
-Start at ROADMAP M1.
+M1 complete except the live provider. 117 tests passing, all offline.
+
+Written: `types.py`, `pareto.py`, `kappa.py`, `pricing.py`, `suite.py`,
+`aggregate.py`, `runner.py`, `cli.py`, `providers/{base,fake}.py`,
+`scorers/{__init__,exact_match}.py`.
+
+`pareto-eval run suites/smoke --dry-run` runs the whole pipeline with no API
+key. Not written: `providers/anthropic.py` (ROADMAP M1, last item), the M2
+scorers (`tool_call`, `llm_judge` are declared in the registry and refuse to
+run), reporting, CI gate.
+
+Start at `providers/anthropic.py`, then ROADMAP M2.

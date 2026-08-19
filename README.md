@@ -3,8 +3,9 @@
 Multi-axis evaluation for LLM agents. Quality, cost, and latency are reported
 together as a **Pareto frontier** instead of collapsed into a single score.
 
-> **Status: early. The frontier and calibration core are implemented and
-> tested; the runner, scorers, and providers are not.** See `ROADMAP.md`.
+> **Status: early. The frontier, calibration, suite loader, price table,
+> aggregation and runner are implemented and tested; the live provider,
+> reporting and CI gate are not.** See `ROADMAP.md`.
 
 ## The problem
 
@@ -61,7 +62,15 @@ Managed with [uv](https://docs.astral.sh/uv/).
 uv sync          # creates .venv, installs the package and dev group from uv.lock
 uv run pytest
 uv run ruff check .
+
+# The whole pipeline, offline: no API key, no network, nothing billed.
+uv run pareto-eval run suites/smoke --dry-run
 ```
+
+A dry run answers every task with a marker string, so quality is zero because
+nothing was answered -- not because a model did badly. The output says so, and
+the points carry `meta["dry_run"]`, because fake numbers become
+indistinguishable from real ones the moment they are written to disk.
 
 ```python
 from pareto_eval import OperatingPoint, frontier, cohens_kappa
@@ -84,11 +93,15 @@ cohens_kappa(["pass"] * 9 + ["fail"], ["pass"] * 10)
 | `src/pareto_eval/pareto.py` | Dominance and frontier. The core idea. |
 | `src/pareto_eval/kappa.py` | Judge calibration. |
 | `src/pareto_eval/types.py` | Axes, operating points, run results. |
-| `src/pareto_eval/runner.py` | Suite executor. **Not written.** |
-| `src/pareto_eval/scorers/` | exact_match, tool_call, llm_judge. **Not written.** |
-| `src/pareto_eval/providers/` | Model adapters. **Not written.** |
+| `src/pareto_eval/pricing.py` | Dated price table. Why cost is re-derivable. |
+| `src/pareto_eval/suite.py` | Suite loading, validation, content hash. |
+| `src/pareto_eval/aggregate.py` | mean / sum / p95. Pure, no provider. |
+| `src/pareto_eval/runner.py` | Suite executor and run persistence. |
+| `src/pareto_eval/scorers/` | exact_match built; tool_call and llm_judge are M2. |
+| `src/pareto_eval/providers/` | The seam, plus the fake. Live adapter pending. |
 | `src/pareto_eval/report/` | Markdown + SVG frontier chart. **Not written.** |
-| `suites/example/tasks.yaml` | Suite format reference. |
+| `suites/smoke/` | Runs end to end today. What the demo and CI use. |
+| `suites/example/tasks.yaml` | Suite format reference, including M2 scorers. |
 | `DESIGN.md` | Architecture and rationale. |
 | `ROADMAP.md` | Milestones. Start here. |
 

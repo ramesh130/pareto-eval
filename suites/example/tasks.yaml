@@ -3,11 +3,20 @@
 suite: example
 version: 1
 
+# Knobs every variant inherits unless it overrides them. max_tokens is
+# mandatory rather than defaulted in code: it moves both cost and latency, so
+# a value nobody chose would move them invisibly.
+defaults:
+  max_tokens: 1024
+  thinking: true
+  effort: high
+
 # Variants are the configurations being compared. Each becomes one operating
-# point on the frontier.
+# point on the frontier. Model, prompt and effort are all knobs -- comparing
+# one model at two efforts is as valid a frontier as two models.
 variants:
   - id: haiku-terse
-    model: claude-haiku-4-5-20251001
+    model: claude-haiku-4-5
     prompt: prompts/terse.md
   - id: sonnet-terse
     model: claude-sonnet-5
@@ -15,6 +24,10 @@ variants:
   - id: sonnet-cot
     model: claude-sonnet-5
     prompt: prompts/chain-of-thought.md
+  - id: sonnet-terse-low
+    model: claude-sonnet-5
+    prompt: prompts/terse.md
+    effort: low
 
 tasks:
   - id: extract-invoice-total

@@ -1,0 +1,233 @@
+import json
+from datetime import date
+from pathlib import Path
+
+import pytest
+import yaml
+
+from pareto_eval.cli import main
+from pareto_eval.providers.base import Request
+from pareto_eval.providers.fake import FakeProvider, FakeReply
+from pareto_eval.runner import RunAborted, read_results, run_suite
+from pareto_eval.suite import load_suite
+
+ANSWERS = {"2+2?": "4", "capital of Australia?": "Canberra"}
+
+
+def build_suite(tmp_path, *, models=("claude-sonnet-5", "claude-haiku-4-5"), scorer="exact_match"):
+    (tmp_path / "prompts").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "prompts" / "p.md").write_text("be terse", encoding="utf-8")
+    data = {
+        "suite": "t",
+        "version": 1,
+        "defaults": {"max_tokens": 64},
+        "variants": [
+            {"id": f"v{i}", "model": model, "prompt": "prompts/p.md"}
+            for i, model in enumerate(models)
+        ],
+        "tasks": [
+            {
+                "id": "sum",
+                "input": "2+2?",
+                "scorer": scorer,
+                "expected": "4",
+                "rubric": "unused",
+                "expected_tool": "unused",
+            },
+            {
+                "id": "capital",
+                "input": "capital of Australia?",
+                "scorer": scorer,
+                "expected": "Canberra",
+                "rubric": "unused",
+                "expected_tool": "unused",
+            },
+        ],
+    }
+    (tmp_path / "tasks.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+    return load_suite(tmp_path)
+
+
+def correct_provider(latency_ms=100.0):
+    return FakeProvider(
+        lambda r: FakeReply(text=ANSWERS[r.user], tokens_in=100, tokens_out=10,
+                            latency_ms=latency_ms)
+    )
+
+
+# --- a run end to end --------------------------------------------------------
+
+
+def test_a_run_produces_one_operating_point_per_variant(tmp_path):
+    suite = build_suite(tmp_path / "s")
+    run = run_suite(suite, correct_provider(), out_dir=tmp_path / "runs")
+
+    assert [p.variant_id for p in run.points] == ["v0", "v1"]
+    assert all(p.values["quality"] == 1.0 for p in run.points)
+    assert all(p.n_tasks == 2 for p in run.points)
+
+
+def test_the_cheaper_model_costs_less_for_the_same_tokens(tmp_path):
+    suite = build_suite(tmp_path / "s")
+    run = run_suite(suite, correct_provider(), out_dir=tmp_path / "runs")
+
+    sonnet, haiku = run.points
+    assert haiku.values["cost_usd"] < sonnet.values["cost_usd"]
+
+
+def test_a_run_is_priced_at_the_rates_in_force_on_its_date(tmp_path):
+    """The same run costs different amounts either side of a price change."""
+    suite = build_suite(tmp_path / "s", models=("claude-sonnet-5",))
+    august = run_suite(
+        suite, correct_provider(), out_dir=tmp_path / "a", run_date=date(2026, 8, 19)
+    )
+    september = run_suite(
+        suite, correct_provider(), out_dir=tmp_path / "b", run_date=date(2026, 9, 1)
+    )
+
+    assert september.points[0].values["cost_usd"] > august.points[0].values["cost_usd"]
+
+
+def test_only_the_requested_variants_run(tmp_path):
+    suite = build_suite(tmp_path / "s")
+    provider = correct_provider()
+    run = run_suite(suite, provider, out_dir=tmp_path / "runs", variants=["v1"])
+
+    assert [p.variant_id for p in run.points] == ["v1"]
+    assert len(provider.requests) == 2
+
+
+def test_an_unknown_variant_filter_is_rejected(tmp_path):
+    suite = build_suite(tmp_path / "s")
+    with pytest.raises(ValueError, match="has no variant"):
+        run_suite(suite, correct_provider(), out_dir=tmp_path / "runs", variants=["nope"])
+
+
+# --- failing before anything is spent ----------------------------------------
+
+
+def test_an_unpriceable_model_stops_the_run_before_the_first_call(tmp_path):
+    suite = build_suite(tmp_path / "s", models=("gpt-9",))
+    provider = correct_provider()
+    with pytest.raises(ValueError, match="no price recorded for model 'gpt-9'"):
+        run_suite(suite, provider, out_dir=tmp_path / "runs")
+    assert provider.requests == []
+
+
+def test_a_suite_needing_unbuilt_scorers_is_refused_before_the_first_call(tmp_path):
+    suite = build_suite(tmp_path / "s", scorer="llm_judge")
+    provider = correct_provider()
+    with pytest.raises(ValueError, match="declared but not built yet"):
+        run_suite(suite, provider, out_dir=tmp_path / "runs")
+    assert provider.requests == []
+
+
+# --- raw rows survive a failure ----------------------------------------------
+
+
+def test_rows_completed_before_a_failure_are_still_on_disk(tmp_path):
+    """Re-running costs money; re-aggregating is free. A crash mid-run must
+    not make the rows already paid for unrecoverable."""
+    calls = {"n": 0}
+
+    def flaky(request: Request) -> FakeReply:
+        calls["n"] += 1
+        if calls["n"] == 3:
+            return FakeReply(text="", error="529 overloaded")
+        return FakeReply(text=ANSWERS[request.user])
+
+    suite = build_suite(tmp_path / "s")
+    with pytest.raises(RunAborted) as excinfo:
+        run_suite(suite, FakeProvider(flaky), out_dir=tmp_path / "runs")
+
+    rows = read_results(excinfo.value.directory)
+    assert [r.task_id for r in rows] == ["sum", "capital", "sum"]
+    assert [r.error for r in rows[:2]] == [None, None]
+    assert rows[2].error == "529 overloaded"
+
+
+def test_an_aborted_run_says_so_in_its_manifest(tmp_path):
+    suite = build_suite(tmp_path / "s")
+    provider = FakeProvider(lambda r: FakeReply(text="", error="boom"))
+    with pytest.raises(RunAborted) as excinfo:
+        run_suite(suite, provider, out_dir=tmp_path / "runs")
+
+    manifest = json.loads((excinfo.value.directory / "manifest.json").read_text())
+    assert manifest["status"] == "aborted"
+    assert manifest["finished_at"] is not None
+
+
+def test_a_failure_stops_the_run_rather_than_paying_for_the_rest(tmp_path):
+    suite = build_suite(tmp_path / "s")
+    provider = FakeProvider(lambda r: FakeReply(text="", error="boom"))
+    with pytest.raises(RunAborted):
+        run_suite(suite, provider, out_dir=tmp_path / "runs")
+
+    assert len(provider.requests) == 1
+
+
+# --- what a run records ------------------------------------------------------
+
+
+def test_the_manifest_records_the_suite_fingerprint_and_the_price_table(tmp_path):
+    suite = build_suite(tmp_path / "s")
+    run = run_suite(suite, correct_provider(), out_dir=tmp_path / "runs")
+
+    manifest = json.loads((run.directory / "manifest.json").read_text())
+    assert manifest["suite"]["fingerprint"] == suite.fingerprint
+    assert manifest["suite"]["content_hash"] == suite.content_hash
+    assert manifest["price_table"]["as_of"] == "2026-08-19"
+    assert manifest["aggregation"]["latency_p95_ms"] == "p95, nearest-rank"
+    assert manifest["status"] == "complete"
+
+
+def test_raw_rows_can_be_re_read_without_re_running(tmp_path):
+    suite = build_suite(tmp_path / "s")
+    run = run_suite(suite, correct_provider(), out_dir=tmp_path / "runs")
+
+    rows = read_results(run.directory)
+    assert len(rows) == 4
+    assert rows == list(run.results)
+
+
+def test_run_directories_sort_chronologically(tmp_path):
+    suite = build_suite(tmp_path / "s")
+    first = run_suite(suite, correct_provider(), out_dir=tmp_path / "runs")
+    second = run_suite(suite, correct_provider(), out_dir=tmp_path / "runs")
+
+    assert first.run_id != second.run_id
+    assert sorted([second.run_id, first.run_id]) == [first.run_id, second.run_id]
+
+
+def test_a_dry_run_is_marked_on_every_point(tmp_path):
+    suite = build_suite(tmp_path / "s")
+    run = run_suite(suite, FakeProvider(), out_dir=tmp_path / "runs", dry_run=True)
+    assert all(p.meta["dry_run"] for p in run.points)
+
+
+# --- the command line --------------------------------------------------------
+
+
+def test_the_dry_run_command_succeeds_without_an_api_key(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    repo = Path(__file__).resolve().parent.parent
+    code = main(["run", str(repo / "suites" / "smoke"), "--dry-run", "--out", str(tmp_path)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "DRY RUN" in out
+    assert "sonnet-low" in out and "sonnet-high" in out
+
+
+def test_a_live_run_says_the_provider_is_not_wired_up_yet(tmp_path, capsys):
+    repo = Path(__file__).resolve().parent.parent
+    code = main(["run", str(repo / "suites" / "smoke"), "--out", str(tmp_path)])
+    assert code == 1
+    assert "no live provider" in capsys.readouterr().err
+
+
+def test_running_a_suite_that_needs_m2_scorers_fails_with_a_specific_message(tmp_path, capsys):
+    repo = Path(__file__).resolve().parent.parent
+    code = main(["run", str(repo / "suites" / "example"), "--dry-run", "--out", str(tmp_path)])
+    assert code == 1
+    assert "llm_judge" in capsys.readouterr().err

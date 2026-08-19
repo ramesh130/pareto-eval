@@ -1,0 +1,79 @@
+# Anthropic model prices, USD per million tokens.
+#
+# THIS FILE IS DATA, NOT CONFIGURATION. Every number here was read off the
+# vendor's pricing page on `as_of`. Do not edit a rate without also moving
+# `as_of` -- the date is what makes a historical run re-pricable.
+#
+# Each model holds a list of price periods in chronological order. A run is
+# priced with the period in force on the day it ran. The FIRST period of a
+# model may omit `effective_from`, which means "the earliest rate this table
+# records" -- it is not a claim about when the model launched, and inventing a
+# launch date we did not verify would be worse than leaving it open.
+
+provider: anthropic
+source: https://www.anthropic.com/pricing
+
+# When these rates were last checked against the source.
+as_of: 2026-08-19
+
+# When they must be checked again. Past this date lookups raise instead of
+# pricing new runs with unverified rates. Extend it by re-verifying, never by
+# editing the date alone.
+stale_after: 2026-12-31
+
+models:
+  claude-fable-5:
+    - input: 10.00
+      output: 50.00
+      cache_read: 1.00
+      cache_write: 12.50
+
+  claude-opus-5:
+    - input: 5.00
+      output: 25.00
+      cache_read: 0.50
+      cache_write: 6.25
+
+  claude-opus-4-8:
+    - input: 5.00
+      output: 25.00
+      cache_read: 0.50
+      cache_write: 6.25
+
+  claude-opus-4-7:
+    - input: 5.00
+      output: 25.00
+      cache_read: 0.50
+      cache_write: 6.25
+
+  claude-opus-4-6:
+    - input: 5.00
+      output: 25.00
+      cache_read: 0.50
+      cache_write: 6.25
+
+  # The worked example for why this file is dated. Sonnet 5 shipped at an
+  # introductory rate that reverts on 2026-09-01. A run from August and a run
+  # from September carry different costs and both are right.
+  claude-sonnet-5:
+    - input: 2.00
+      output: 10.00
+      cache_read: 0.20
+      cache_write: 2.50
+    - effective_from: 2026-09-01
+      input: 3.00
+      output: 15.00
+      cache_read: 0.30
+      cache_write: 3.75
+
+  claude-sonnet-4-6:
+    - input: 3.00
+      output: 15.00
+      cache_read: 0.30
+      cache_write: 3.75
+
+  claude-haiku-4-5:
+    - input: 1.00
+      output: 5.00
+      cache_read: 0.10
+      cache_write: 1.25

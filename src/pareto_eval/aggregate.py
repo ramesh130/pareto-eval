@@ -1,0 +1,162 @@
+"""Turning run rows into an operating point.
+
+THE THREE RULES, STATED ONCE
+----------------------------
+    quality = mean task score   every task weighs equally
+    cost    = SUM across tasks  the real bill for one full run
+    latency = P95, never mean   means hide the tail that hurts
+
+These are arguable, which is exactly why they are here, in one pure function,
+rather than scattered through the runner. `AGGREGATION` names them in the run
+manifest so a stored result says how it was computed and not merely what the
+number was.
+
+WHY THIS FILE IMPORTS NO PROVIDER
+---------------------------------
+Aggregation is where the interesting mistakes live -- summing what should be
+averaged, averaging what should be a percentile -- and none of them need a
+model to reproduce. Keeping this pure means every rule is tested against
+hand-built rows.
+
+P95 ON A SHORT SUITE
+--------------------
+Nearest-rank, so the reported value is always a latency that actually
+occurred rather than an interpolation between two that did. On a four-task
+suite the 95th percentile IS the maximum; that is not a defect of the method
+but a fact about four samples, and `p95_rank` records it ("rank 4 of 4") so a
+reader can see what they are looking at instead of trusting a percentile that
+three quarters of a percentile cannot support.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from .types import COST_USD, LATENCY_P95_MS, QUALITY, OperatingPoint, RunResult
+
+AGGREGATION: Mapping[str, str] = {
+    QUALITY.name: "mean of task scores",
+    COST_USD.name: "sum across tasks",
+    LATENCY_P95_MS.name: "p95, nearest-rank",
+}
+
+
+def percentile_nearest_rank(values: Sequence[float], q: float) -> tuple[float, int]:
+    """Return (value, 1-based rank) for the nearest-rank `q` percentile.
+
+    Nearest-rank never interpolates, so the answer is always a measurement
+    that really happened. The rank comes back too because on a short suite it
+    is the only way to see how thin the tail actually is.
+    """
+    if not values:
+        raise ValueError("percentile of an empty sequence is undefined")
+    if not 0.0 < q <= 1.0:
+        raise ValueError(f"percentile q must be in (0, 1], got {q}")
+
+    ordered = sorted(values)
+    rank = max(1, math.ceil(q * len(ordered)))
+    return ordered[rank - 1], rank
+
+
+def aggregate(
+    results: Sequence[RunResult],
+    *,
+    meta: Mapping[str, Any] | None = None,
+) -> OperatingPoint:
+    """Aggregate one variant's rows into its operating point."""
+    _reject_empty(results)
+    variant_id = _single_variant(results)
+    _reject_errors(results, variant_id)
+    _reject_duplicate_tasks(results, variant_id)
+
+    latencies = [r.latency_ms for r in results]
+    p95, rank = percentile_nearest_rank(latencies, 0.95)
+    p50, _ = percentile_nearest_rank(latencies, 0.50)
+
+    return OperatingPoint(
+        variant_id=variant_id,
+        values={
+            QUALITY.name: sum(r.score for r in results) / len(results),
+            COST_USD.name: sum(r.cost_usd for r in results),
+            LATENCY_P95_MS.name: p95,
+        },
+        n_tasks=len(results),
+        meta={
+            "aggregation": dict(AGGREGATION),
+            "p95_rank": f"rank {rank} of {len(results)}",
+            "latency_p50_ms": p50,
+            "latency_max_ms": max(latencies),
+            "tokens_in": sum(r.tokens_in for r in results),
+            "tokens_out": sum(r.tokens_out for r in results),
+            **(meta or {}),
+        },
+    )
+
+
+def aggregate_all(
+    results: Sequence[RunResult],
+    *,
+    meta: Mapping[str, Any] | None = None,
+) -> list[OperatingPoint]:
+    """One operating point per variant, in first-seen order."""
+    grouped: dict[str, list[RunResult]] = {}
+    for result in results:
+        grouped.setdefault(result.variant_id, []).append(result)
+    if not grouped:
+        raise ValueError("cannot aggregate an empty run")
+
+    task_counts = {vid: len(rows) for vid, rows in grouped.items()}
+    if len(set(task_counts.values())) > 1:
+        raise ValueError(
+            f"variants ran different numbers of tasks: {task_counts}. "
+            "Operating points aggregated over different task sets are not "
+            "comparable, and the frontier would silently compare them anyway."
+        )
+
+    return [aggregate(rows, meta=meta) for rows in grouped.values()]
+
+
+def _reject_empty(results: Sequence[RunResult]) -> None:
+    if not results:
+        raise ValueError("cannot aggregate zero results into an operating point")
+
+
+def _single_variant(results: Sequence[RunResult]) -> str:
+    ids = {r.variant_id for r in results}
+    if len(ids) > 1:
+        raise ValueError(
+            f"aggregate() takes one variant's rows, got {sorted(ids)}. "
+            "Use aggregate_all() to group a whole run."
+        )
+    return next(iter(ids))
+
+
+def _reject_errors(results: Sequence[RunResult], variant_id: str) -> None:
+    """A failed task poisons the whole point, so say so and stop.
+
+    Scoring an error as 0.0 would convert an infrastructure failure into a
+    quality regression, and dropping it would build the point from a different
+    task set than every other variant used. Neither is recoverable downstream,
+    because by then the number looks ordinary.
+    """
+    failed = {r.task_id: r.error for r in results if r.error is not None}
+    if failed:
+        raise ValueError(
+            f"variant {variant_id!r} has {len(failed)} failed task(s): {failed}. "
+            "Refusing to aggregate -- an errored task is not a zero score, and the "
+            "raw rows are already on disk, so re-run only what failed."
+        )
+
+
+def _reject_duplicate_tasks(results: Sequence[RunResult], variant_id: str) -> None:
+    seen: set[str] = set()
+    dupes: set[str] = set()
+    for result in results:
+        (dupes if result.task_id in seen else seen).add(result.task_id)
+    if dupes:
+        raise ValueError(
+            f"variant {variant_id!r} has duplicate rows for task(s) {sorted(dupes)}; "
+            "cost would be double-counted and the mean skewed."
+        )

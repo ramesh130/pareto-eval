@@ -10,26 +10,42 @@ nothing here is worth building if it cannot be shown working.
 - [x] `kappa.py` — Cohen's kappa with chance correction
 - [x] 22 tests, all passing
 
-## M1 — Runner (next)
+## M1 — Runner (all but the live provider)
 
-Goal: `pareto-eval run suites/example` produces real operating points.
+Goal: `pareto-eval run suites/smoke` produces real operating points.
 
-- [ ] `suite.py` — load and validate `tasks.yaml`; fail loudly on a malformed
-      suite rather than silently skipping tasks
-- [ ] `providers/anthropic.py` — one provider, measured properly: wall-clock
-      latency per call, token counts from the response, cost from a versioned
-      price table (**never hardcode prices inline** — they change, and a stale
-      constant silently corrupts every historical comparison)
-- [ ] `providers/base.py` — the interface a second provider would implement
-- [ ] `scorers/exact_match.py` — the trivial one, first
-- [ ] `runner.py` — execute variants × tasks, aggregate to `OperatingPoint`
-- [ ] Aggregation decisions, made explicitly and written down:
-      quality = mean task score; cost = **sum** across the suite; latency =
-      **p95, not mean** (means hide exactly the tail that hurts in production)
-- [ ] Persist raw `RunResult`s to `runs/{timestamp}/` — always keep the raw
-      rows, since re-running costs money and re-aggregating is free
+- [x] `pricing.py` + `prices/anthropic.yaml` — dated price periods, `as_of`
+      and `stale_after`. Sonnet 5's introductory rate reverting on 2026-09-01
+      is the worked example: an August run and a September run cost different
+      amounts and both are right
+- [x] `suite.py` — load and validate `tasks.yaml`; fail loudly on a malformed
+      suite rather than silently skipping tasks. Carries a content hash over
+      the suite text *and* its prompts, because the failure that actually
+      happens is editing a task and not bumping the version
+- [x] `providers/base.py` — the interface a second provider would implement,
+      with latency timed in one place so every provider measures the same span
+- [x] `providers/fake.py` — in-package, so `--dry-run` exercises the same seam
+      the tests do
+- [x] `scorers/exact_match.py` — normalisation is declared per task, never
+      assumed; the quiet lowercase is how an eval rewards a wrong answer
+- [x] `scorers/__init__.py` — registry, so unknown scorers and missing
+      expectation fields are caught before anything is spent
+- [x] `aggregate.py` — pure, no provider. quality = mean task score; cost =
+      **sum** across the suite; latency = **p95, nearest-rank** (means hide
+      exactly the tail that hurts in production). Refuses to build a point
+      from a run containing an errored task
+- [x] `runner.py` — execute variants × tasks, persist raw `RunResult`s to
+      `runs/{timestamp}/` **as they land**, then aggregate
+- [x] `cli.py` — the entry point `pyproject.toml` already declared and that
+      did not exist
+- [x] `suites/smoke/` — exact-match only, so there is something that runs end
+      to end before M2's scorers exist
+- [ ] `providers/anthropic.py` — the only step that costs money. Token counts
+      from `usage`, cost from the dated price table, SDK retries off so backoff
+      sleep does not land inside the measured latency
 
-**Demo:** run the example suite across two models, print both operating points.
+**Demo:** `pareto-eval run suites/smoke --dry-run` works offline today. The
+real frontier across two models waits on the provider.
 
 ## M2 — Scorers and calibration
 

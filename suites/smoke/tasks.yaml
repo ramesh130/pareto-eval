@@ -1,0 +1,53 @@
+# The suite the M1 demo and CI run.
+#
+# Deliberately tiny and exact_match only: it is the suite that can execute end
+# to end today, and it exists so the harness is demonstrable without waiting on
+# the M2 scorers. `suites/example` remains the format reference and covers the
+# scorers that are not built yet.
+#
+# The two variants are the same model at two effort levels. That is the
+# sharpest possible frontier demo -- one knob, moving quality, cost and latency
+# in different directions, with nothing else varying to explain it away.
+suite: smoke
+version: 1
+
+defaults:
+  max_tokens: 512
+  thinking: true
+
+variants:
+  - id: sonnet-low
+    model: claude-sonnet-5
+    prompt: prompts/terse.md
+    effort: low
+  - id: sonnet-high
+    model: claude-sonnet-5
+    prompt: prompts/terse.md
+    effort: high
+
+tasks:
+  - id: invoice-total
+    input: |
+      Invoice #4471. Subtotal $1,200.00. Tax $120.00. Total $1,320.00.
+      Return only the total as a number, with two decimal places.
+    scorer: exact_match
+    expected: "1320.00"
+
+  - id: unit-conversion
+    input: "How many centimetres are in 2.5 metres? Answer with the number only."
+    scorer: exact_match
+    expected: "250"
+
+  - id: capital-city
+    input: "What is the capital of Australia? Answer with the city name only."
+    scorer: exact_match
+    expected: "Canberra"
+
+  - id: list-length
+    input: |
+      How many items are in this list? Answer with the number only.
+      - manifest parser
+      - cold start
+      - Android 8 support
+    scorer: exact_match
+    expected: "3"

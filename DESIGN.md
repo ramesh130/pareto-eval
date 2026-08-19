@@ -45,8 +45,18 @@ Per variant, across the suite:
 | cost | **sum** | The real bill for one full run |
 | latency | **p95** | Means hide the tail that hurts in production |
 
+p95 is **nearest-rank**, so the number reported is always a latency that
+actually occurred rather than an interpolation between two that did. The
+consequence is worth stating: on a four-task suite the 95th percentile is the
+maximum, and on a twenty-task suite it is the 19th value, so a lone freak-slow
+task sits above the line. Each point therefore records `p95_rank` and
+`latency_max_ms` alongside it. A percentile on a short suite is a weak
+statistic; the fix is more tasks, not a smoother formula.
+
 These choices are arguable, which is exactly why they are written down and
-recorded per run rather than left implicit.
+recorded per run rather than left implicit. `aggregate.AGGREGATION` names them
+in every run manifest, so a stored result says how it was computed and not
+merely what the number was.
 
 ## Judge calibration
 
