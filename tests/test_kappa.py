@@ -153,3 +153,47 @@ def test_the_result_records_how_it_was_computed():
     result = cohens_kappa(["0"], ["1"], weights="linear", categories=ORDERED)
     assert result.weights == "linear"
     assert result.categories == ("0", "0.5", "1")
+
+
+# --- implementation validation against derivable answers ---------------------
+#
+# These pin the arithmetic against values worked out by hand in the docstrings,
+# rather than against a figure someone else published. That was the original
+# plan -- reproduce NVIDIA's human baseline of 0.801 -- and it is not possible:
+# the annotations behind that number were not released. See
+# docs/related-work.md. An answer you can derive is a better anchor than one
+# you can only cite.
+
+
+def test_the_classic_two_by_two_worked_example():
+    """Confusion matrix: both-yes 20, A-yes/B-no 5, A-no/B-yes 10, both-no 15.
+
+        Po = (20 + 15) / 50                       = 0.70
+        Pe = (25/50)(30/50) + (25/50)(20/50)      = 0.30 + 0.20 = 0.50
+        k  = (0.70 - 0.50) / (1 - 0.50)           = 0.40
+    """
+    a = ["yes"] * 25 + ["no"] * 25
+    b = ["yes"] * 20 + ["no"] * 5 + ["yes"] * 10 + ["no"] * 15
+
+    result = cohens_kappa(a, b)
+    assert result.observed_agreement == pytest.approx(0.70)
+    assert result.expected_agreement == pytest.approx(0.50)
+    assert result.kappa == pytest.approx(0.40)
+
+
+def test_a_three_point_linear_weighted_worked_example():
+    """A = [0, 0, 1, 1], B = [0, 0.5, 1, 0] on the ordered scale 0 / 0.5 / 1,
+    where the linear agreement weights are 1 identical, 0.5 adjacent, 0 apart.
+
+        Po = (1 + 0.5 + 1 + 0) / 4                             = 0.625
+        marginals  A: 0->0.50, 1->0.50     B: 0->0.50, 0.5->0.25, 1->0.25
+        Pe = 0.50(0.50*1 + 0.25*0.5) + 0.50(0.25*0.5 + 0.25*1) = 0.50
+        k  = (0.625 - 0.50) / (1 - 0.50)                       = 0.25
+    """
+    a = ["0", "0", "1", "1"]
+    b = ["0", "0.5", "1", "0"]
+
+    result = cohens_kappa(a, b, weights="linear", categories=["0", "0.5", "1"])
+    assert result.observed_agreement == pytest.approx(0.625)
+    assert result.expected_agreement == pytest.approx(0.50)
+    assert result.kappa == pytest.approx(0.25)

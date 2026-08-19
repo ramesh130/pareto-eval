@@ -90,6 +90,43 @@ We are also a harness, not a benchmark. Building a judge leaderboard or
 adopting their RAG-specific tasks would duplicate their contribution and make
 us a worse version of both.
 
+### The 0.801 baseline is not reproducible from the released data
+
+Checked on 2026-08-19, and worth recording because the original plan was to
+reproduce it.
+
+The paper computes its human baseline over **1,994 items across all six source
+datasets** (SQuAD v2.0, HotpotQA, Coral, TechQA, DC767, EKRAG), 5,982
+annotations in total. The released HuggingFace dataset contains **200 annotated
+items**, all from TechQA, plus 1,794 rows carrying no annotations at all. The
+annotations behind 0.801 were not published.
+
+Running our own `human_baseline()` over the 200 released items gives:
+
+| variant | ann1\|ann2 | ann1\|ann3 | ann2\|ann3 | mean |
+|---|---|---|---|---|
+| unweighted | 0.458 | 0.351 | 0.421 | **0.410** |
+| linear | 0.547 | 0.411 | 0.474 | **0.477** |
+| quadratic | 0.606 | 0.450 | 0.515 | **0.523** |
+
+Exact percentage agreement is 0.643; Pearson r is 0.537. Nothing lands near
+0.801, and no reasonable transformation of the released labels does either.
+
+**This is not evidence that the paper is wrong.** The released subset is a
+sixth of the annotated set and comes entirely from TechQA, plausibly the
+hardest domain in the collection -- technical support answers where partial
+credit is genuinely contestable. A lower agreement figure on that slice alone
+is what one would expect. The paper also reports Fleiss' kappa with quadratic
+weighting at 0.79 and Krippendorff's alpha at 0.79 over the full set, neither
+of which is Cohen's kappa and neither of which we can check either.
+
+What it does mean is that **the headline number cannot be independently
+verified from what was published**, so no test here should claim to reproduce
+it. `tests/test_kappa.py` validates our implementation against worked examples
+derived by hand instead. An answer you can derive is a better anchor than one
+you can only cite -- which is the same argument this project makes about judge
+scores, turned on a published figure.
+
 ### Open questions before adopting their method
 
 1. **Their method needs at least 3 annotators; our roadmap assumes fewer.**
@@ -104,6 +141,7 @@ us a worse version of both.
    `cohens_kappa()` is unweighted and treats "off by one" as identically wrong
    to "off by two". Reproducing their 0.801 requires knowing which variant
    produced it; a mismatch would be our bug, not a finding.
-3. **Which subset the baseline covers.** The paper describes the baseline over
-   1,994 items; the train split is 200. Any reproduction test must vendor the
-   right subset and say which.
+3. **Which subset the baseline covers.** Settled, and the answer closed the
+   question off: the baseline covers 1,994 items whose annotations were not
+   released, so there is nothing to vendor and no reproduction to attempt. See
+   the section above.

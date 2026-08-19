@@ -80,8 +80,15 @@ Design recorded in `docs/related-work.md`; see CLAUDE.md non-negotiable #3.
 - [ ] Two-step filter: Pearson r >= 0.80 before kappa, so "correlation is not
       agreement" is shown with our own numbers instead of asserted in the
       README
-- [ ] Reproduce a published baseline figure against a **vendored** fixture
-      from the Judge's Verdict dataset — the no-network rule for tests holds
+- [x] Validate the kappa implementation against **hand-derived** worked
+      examples. Originally this was to reproduce NVIDIA's 0.801 baseline; that
+      is not possible, because the annotations behind it were not released —
+      only 200 of the 1,994 annotated items are public, all from one source
+      dataset. Nothing to vendor, so the CC BY-SA licence question does not
+      arise. See docs/related-work.md
+- [ ] Domain calibration labels — our tasks, our rubrics, 3 raters. Generated
+      by hand when needed. **Required before any judge score reaches the
+      quality axis**; the gate refuses until it exists
 
 **Demo:** a calibration report showing the verdict, the human baseline it was
 measured against, and where judge and human diverge.
