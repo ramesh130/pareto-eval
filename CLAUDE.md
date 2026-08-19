@@ -20,9 +20,25 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 2. **A dominated point and a trade-off are different outcomes.** Dominated
    (worse on every axis) fails CI. A trade (better on one, worse on another)
    gets reported, never auto-failed. Collapsing these makes the gate useless.
-3. **Never report LLM-judge scores as quality without a kappa.** An
-   uncalibrated judge is an unvalidated instrument. Below kappa 0.6, refuse to
-   report — do not emit a warning nobody reads.
+3. **Never report LLM-judge scores as quality without a kappa, and never
+   treat a higher kappa as automatically better.** An uncalibrated judge is an
+   unvalidated instrument. Calibration is three-valued, measured against a
+   human-human baseline computed from our own labels rather than a borrowed
+   constant — `z = (kappa_judge - mu_human) / sigma_human` over the pairwise
+   human-human kappas:
+   - `z < -1` **below baseline** — refuse to report. Not a warning nobody reads.
+   - `|z| < 1` **human-like** — report.
+   - `z > 1` **super-consistent** — report the scores *and* the flag. A judge
+     that agrees with humans more than humans agree with each other may be
+     flattening ambiguity those humans legitimately disagree about. Whether
+     that is reliability or oversimplification is unresolved in the
+     literature; do not resolve it on the user's behalf.
+
+   This needs **at least 3 raters**: `sigma_human` is the spread of the
+   pairwise human-human kappas, and at 2 raters there is one pair and it is
+   zero. With fewer than 3, fall back to the absolute Landis & Koch floor of
+   0.6 and label the result explicitly degraded — it is a convention, not a
+   measurement. See `docs/related-work.md`.
 4. **Latency is p95, never mean.** Means hide the tail that actually hurts.
 5. **Model prices live in a versioned table with an `as_of` date, never
    inline.** A stale hardcoded price silently corrupts every historical

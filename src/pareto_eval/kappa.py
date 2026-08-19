@@ -21,8 +21,17 @@ Interpretation (Landis & Koch, 1977) -- conventional, not authoritative:
     0.00-0.20  slight     0.61-0.80  substantial
     0.21-0.40  fair       0.81-1.00  almost perfect
 
-Treat anything below ~0.6 as a signal that the judge prompt needs work before
-its scores are worth acting on.
+These bands are a fallback, not the gate. A constant borrowed from a 1977
+paper about a different domain has no connection to the task being judged, so
+M2 classifies a judge against a human-human baseline measured from our own
+labels instead -- below-baseline, human-like, or super-consistent. The 0.6
+floor applies only when there are too few raters to measure a baseline, and is
+labelled degraded when it does. See CLAUDE.md non-negotiable #3 and
+docs/related-work.md.
+
+Higher is therefore not automatically better: a judge agreeing with humans more
+than they agree with each other may be flattening ambiguity they legitimately
+disagree about. `interpret()` below reports a band, not a verdict.
 """
 
 from __future__ import annotations

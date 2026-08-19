@@ -49,15 +49,38 @@ real frontier across two models waits on the provider.
 
 ## M2 — Scorers and calibration
 
+Design recorded in `docs/related-work.md`; see CLAUDE.md non-negotiable #3.
+
 - [ ] `scorers/tool_call.py` — correct tool, correct arguments
 - [ ] `scorers/llm_judge.py` — rubric-driven, returns a label not a vibe
-- [ ] `labels/` — hand-label ~50 outputs. Tedious, and the entire credibility
-      of the judge rests on it
-- [ ] `pareto-eval calibrate` — kappa of judge vs. those labels
-- [ ] **Gate the judge on kappa ≥ 0.6.** Below that, refuse to report its
-      scores as quality rather than printing a warning nobody reads
+- [ ] `labels/` — hand-label ~50 outputs **with at least 3 raters**. Tedious,
+      and the entire credibility of the judge rests on it. Three is not a
+      preference: `sigma_human` is the spread of the pairwise human-human
+      kappas and is what the z-score divides by, so at 2 raters there is one
+      pair, sigma is 0, and the statistic does not exist
+- [ ] Weighted kappa in `kappa.py` — the judge scale is ordered (0, 0.5, 1.0)
+      and unweighted kappa treats "off by one" as identically wrong to "off by
+      two". Prerequisite for reproducing anyone's published baseline, since a
+      variant mismatch would be our bug reported as a finding
+- [ ] Human-human baseline and z-score classification: below-baseline /
+      human-like / super-consistent
+- [ ] `pareto-eval calibrate` — reports the verdict, the baseline it was
+      measured against, and the rater count that produced it
+- [ ] **Gate on the verdict, not on an absolute number.** Below baseline,
+      refuse to report the judge's scores as quality. Super-consistent reports
+      the scores with the flag attached — it is neither a pass nor a failure,
+      and the harness does not decide which
+- [ ] Degraded path: with fewer than 3 raters there is no baseline to measure
+      against, so fall back to the absolute 0.6 floor and say plainly that it
+      is a convention rather than a measurement
+- [ ] Two-step filter: Pearson r >= 0.80 before kappa, so "correlation is not
+      agreement" is shown with our own numbers instead of asserted in the
+      README
+- [ ] Reproduce a published baseline figure against a **vendored** fixture
+      from the Judge's Verdict dataset — the no-network rule for tests holds
 
-**Demo:** a calibration report showing kappa and where judge and human diverge.
+**Demo:** a calibration report showing the verdict, the human baseline it was
+measured against, and where judge and human diverge.
 
 ## M3 — Reporting
 
@@ -92,4 +115,6 @@ trade rather than merged as a win.
 - Distributed or parallel execution — n is tens of configurations, not millions
 - A web UI — the SVG and markdown report are the interface
 - Training or fine-tuning anything
-- Weighted kappa — noted in `kappa.py`; only matters for ordered labels
+- A judge leaderboard, or RAG-specific benchmark tasks. That is Judge's
+  Verdict's contribution; duplicating it makes us a worse version of both a
+  harness and a benchmark
