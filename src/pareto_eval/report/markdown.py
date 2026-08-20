@@ -160,6 +160,16 @@ def _caveats(points: Sequence[OperatingPoint], meta: Mapping[str, Any]) -> list[
     out = ["## How these numbers were made", ""]
     out += [f"- {axis}: {rule}" for axis, rule in AGGREGATION.items()]
 
+    shifting = [p for p in points if p.meta.get("nondeterministic")]
+    if shifting:
+        named = ", ".join(f"`{p.variant_id}` ({p.meta.get('params', '')})" for p in shifting)
+        out.append(
+            f"- **{len(shifting)} variant(s) sample non-deterministically**: {named}. "
+            "The same suite run again will not reproduce these points, so comparing "
+            "this frontier against another run compares two draws as well as two "
+            "configurations. Neither vendor SDK exposes a seed."
+        )
+
     rank = first.meta.get("p95_rank")
     if rank:
         out.append(f"- p95 taken at {rank}")

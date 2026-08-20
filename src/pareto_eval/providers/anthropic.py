@@ -35,6 +35,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from ..params import reject_unsupported
 from ..types import ToolCall
 from .base import Completion, ProviderError, Request, measured
 
@@ -69,6 +70,16 @@ THINKING_ALWAYS_ON = frozenset({"claude-fable-5"})
 # Disabling thinking is rejected above this effort on models that allow
 # disabling at all.
 _NO_DISABLE_ABOVE = frozenset({"xhigh", "max"})
+
+# Sampling parameters were REMOVED on the current generation -- Fable 5,
+# Opus 5, Opus 4.8/4.7 and Sonnet 5 return a 400 for temperature, top_p and
+# top_k. Only 4.6 and older still accept them. Checked against the API docs on
+# 2026-08-19; a stale entry here surfaces as a loud 400, never a wrong number.
+SAMPLING_MODELS = frozenset({"claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5"})
+SAMPLING_PARAM_NAMES = ("temperature", "top_p", "top_k")
+
+# Anthropic's temperature tops out at 1.0, unlike OpenAI's 2.0.
+MAX_TEMPERATURE = 1.0
 
 # Above this the SDK wants streaming to avoid HTTP timeouts. Streaming is not
 # implemented here, so the limit is stated rather than discovered.
@@ -135,6 +146,9 @@ def build_params(request: Request) -> dict[str, Any]:
     if thinking is not None:
         params["thinking"] = thinking
 
+    params.update(_sampling(request))
+    params.update(request.passthrough)
+
     if request.tools:
         params["tools"] = [
             {
@@ -146,6 +160,34 @@ def build_params(request: Request) -> dict[str, Any]:
         ]
 
     return params
+
+
+def _sampling(request: Request) -> dict[str, Any]:
+    if not request.params:
+        return {}
+
+    allowed = SAMPLING_PARAM_NAMES + ("stop_sequences",) if request.model in SAMPLING_MODELS \
+        else ("stop_sequences",)
+    try:
+        reject_unsupported(
+            request.params,
+            allowed,
+            model=request.model,
+            reason=(
+                "Sampling parameters were removed on this generation of models and "
+                "return a 400."
+            ),
+        )
+    except ValueError as exc:
+        raise ProviderError(str(exc)) from exc
+
+    temperature = request.params.get("temperature")
+    if temperature is not None and temperature > MAX_TEMPERATURE:
+        raise ProviderError(
+            f"temperature {temperature} exceeds Anthropic's maximum of {MAX_TEMPERATURE} "
+            f"(model {request.model!r})."
+        )
+    return dict(request.params)
 
 
 def _effort_param(request: Request) -> str | None:

@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ..params import reject_unsupported
 from ..types import ToolCall
 from .base import Completion, ProviderError, Request, measured
 
@@ -57,6 +58,10 @@ REASONING_MODELS = frozenset(
 
 # The effort values the SDK's own type accepts.
 EFFORT_LEVELS = frozenset({"none", "minimal", "low", "medium", "high", "xhigh", "max"})
+
+# Reasoning models do not take sampling parameters; the Responses API has no
+# stop_sequences at all. Checked against the SDK's own types on 2026-08-20.
+SAMPLING_PARAM_NAMES = ("temperature", "top_p")
 
 DEFAULT_TIMEOUT_S = 600.0
 
@@ -103,6 +108,9 @@ def build_params(request: Request) -> dict[str, Any]:
     if reasoning is not None:
         params["reasoning"] = reasoning
 
+    params.update(_sampling(request))
+    params.update(request.passthrough)
+
     if request.tools:
         params["tools"] = [
             {
@@ -115,6 +123,28 @@ def build_params(request: Request) -> dict[str, Any]:
         ]
 
     return params
+
+
+def _sampling(request: Request) -> dict[str, Any]:
+    if not request.params:
+        return {}
+
+    allowed = () if request.model in REASONING_MODELS else SAMPLING_PARAM_NAMES
+    try:
+        reject_unsupported(
+            request.params,
+            allowed,
+            model=request.model,
+            reason=(
+                "Reasoning models do not take sampling parameters, and the Responses "
+                "API has no stop_sequences."
+                if request.model in REASONING_MODELS
+                else "The Responses API has no stop_sequences."
+            ),
+        )
+    except ValueError as exc:
+        raise ProviderError(str(exc)) from exc
+    return dict(request.params)
 
 
 def _reasoning_param(request: Request) -> dict[str, str] | None:

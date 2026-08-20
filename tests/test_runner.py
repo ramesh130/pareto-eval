@@ -463,3 +463,32 @@ def test_the_warm_up_is_not_offered_tools(tmp_path):
 
     assert provider.requests[0].user == "ping"
     assert provider.requests[0].tools == ()
+
+
+def test_sampling_settings_follow_the_variant_onto_its_operating_point(tmp_path):
+    """They live on the variant, not the rows, so the report can only flag them
+    if the runner attaches them here."""
+    (tmp_path / "s" / "prompts").mkdir(parents=True)
+    (tmp_path / "s" / "prompts" / "p.md").write_text("x", encoding="utf-8")
+    (tmp_path / "s" / "tasks.yaml").write_text(
+        yaml.safe_dump({
+            "suite": "t", "version": 1, "defaults": {"max_tokens": 64},
+            "variants": [
+                {"id": "warm", "model": "claude-haiku-4-5", "prompt": "prompts/p.md",
+                 "params": {"temperature": 0.8}},
+                {"id": "cold", "model": "claude-haiku-4-5", "prompt": "prompts/p.md"},
+            ],
+            "tasks": [{"id": "t1", "input": "2+2?", "scorer": "exact_match", "expected": "4"}],
+        }),
+        encoding="utf-8",
+    )
+    suite = load_suite(tmp_path / "s")
+    run = run_suite(suite, correct_provider(), out_dir=tmp_path / "runs")
+
+    by_id = {p.variant_id: p for p in run.points}
+    assert by_id["warm"].meta["nondeterministic"] is True
+    assert by_id["warm"].meta["params"] == "temperature=0.8"
+    assert by_id["cold"].meta["nondeterministic"] is False
+
+    manifest = json.loads((run.directory / "manifest.json").read_text())
+    assert manifest["variants"][0]["params"] == {"temperature": 0.8}

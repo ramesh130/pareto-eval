@@ -191,3 +191,21 @@ def test_tick_money_keeps_precision_without_inventing_it(value, expected):
 def test_ticks_fall_inside_the_range():
     ticks = _ticks(0.0, 0.02)
     assert ticks and all(0.0 <= t <= 0.0201 for t in ticks)
+
+
+def test_a_non_deterministic_variant_is_flagged_in_the_report():
+    """A reader of a frontier has to be able to see that a point will move next
+    run, or they will compare two draws as if they were two configurations."""
+    points = [
+        op("warm", 0.9, 1.0, 100, nondeterministic=True, params="temperature=0.8"),
+        op("cold", 0.5, 0.1, 50, nondeterministic=False, params="vendor defaults"),
+    ]
+    report = render_report(points)
+
+    assert "1 variant(s) sample non-deterministically" in report
+    assert "`warm` (temperature=0.8)" in report
+    assert "cold" not in report.split("sample non-deterministically")[1].split("\n")[0]
+
+
+def test_a_deterministic_run_carries_no_such_flag():
+    assert "non-deterministically" not in render_report(POINTS)

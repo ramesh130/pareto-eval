@@ -178,6 +178,8 @@ def run_suite(
                 effort=variant.effort,
                 thinking=variant.thinking,
                 tools=suite.tools,
+                params=variant.params,
+                passthrough=variant.passthrough,
             )
             try:
                 completion = routes[variant.id].complete(request)
@@ -213,6 +215,9 @@ def run_suite(
                     "effort": variant.effort,
                     "thinking": variant.thinking,
                     "max_tokens": variant.max_tokens,
+                    "params": dict(variant.params),
+                    "passthrough": dict(variant.passthrough),
+                    "nondeterministic": variant.nondeterministic,
                     "stop_reason": completion.stop_reason,
                     # Persisted so a failed tool_call task stays diagnosable --
                     # wrong tool and wrong arguments both score 0, and only the
@@ -259,6 +264,23 @@ def run_suite(
         results,
         meta={"suite": suite.fingerprint, "run_id": run_id, "dry_run": dry_run},
     )
+    # Sampling settings live on the variant, not the rows, so they are attached
+    # here -- a reader of the frontier has to be able to see that a point will
+    # move next run.
+    by_id = {v.id: v for v in selected}
+    points = [
+        OperatingPoint(
+            variant_id=p.variant_id,
+            values=p.values,
+            n_tasks=p.n_tasks,
+            meta={
+                **p.meta,
+                "nondeterministic": by_id[p.variant_id].nondeterministic,
+                "params": by_id[p.variant_id].describe_params(),
+            },
+        )
+        for p in points
+    ]
     _write_json(directory / POINTS_FILE, [asdict(p) for p in points])
     _write_json(
         directory / MANIFEST_FILE,
@@ -399,6 +421,9 @@ def _build_manifest(
                 "max_tokens": v.max_tokens,
                 "effort": v.effort,
                 "thinking": v.thinking,
+                "params": dict(v.params),
+                "passthrough": dict(v.passthrough),
+                "nondeterministic": v.nondeterministic,
             }
             for v in variants
         ],

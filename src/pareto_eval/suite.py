@@ -31,6 +31,7 @@ from typing import Any
 
 import yaml
 
+from .params import describe, is_nondeterministic, validate_params
 from .scorers import spec_for
 from .types import ToolSpec
 
@@ -41,6 +42,12 @@ from .types import ToolSpec
 EFFORT_LEVELS = ("minimal", "low", "medium", "high", "xhigh", "max")
 
 _VARIANT_KNOBS = ("max_tokens", "effort", "thinking")
+
+# Everything a variant entry may legally contain. An unrecognised key used to
+# be swept into `params` and silently dropped, so a suite could declare a
+# configuration that was never executed -- the exact divergence this project
+# refuses everywhere else.
+_VARIANT_KEYS = frozenset({"id", "model", "prompt", "params", "passthrough", *_VARIANT_KNOBS})
 
 
 @dataclass(frozen=True)
@@ -59,7 +66,19 @@ class Variant:
     max_tokens: int
     effort: str | None
     thinking: bool
+    # Validated against `params.PARAM_SPECS` at load; the provider then checks
+    # them against the specific model before the call.
     params: Mapping[str, Any] = field(default_factory=dict)
+    # Deliberately unchecked vendor parameters. Opt-in and recorded, so nobody
+    # can mistake them for something the harness verified.
+    passthrough: Mapping[str, Any] = field(default_factory=dict)
+
+    @property
+    def nondeterministic(self) -> bool:
+        return is_nondeterministic(self.params)
+
+    def describe_params(self) -> str:
+        return describe({**self.params, **self.passthrough})
 
 
 @dataclass(frozen=True)
@@ -233,6 +252,13 @@ def _parse_variants(
                 f"{origin}: variant {index} must be a mapping, got {type(entry).__name__}"
             )
         vid = _require_str(entry, "id", origin, context=f"variant {index}")
+        unknown = sorted(set(entry) - _VARIANT_KEYS)
+        if unknown:
+            raise ValueError(
+                f"{origin}: variant {vid!r} has unknown key(s) {unknown}. Model "
+                f"parameters go under 'params:'; settable keys are "
+                f"{sorted(_VARIANT_KEYS)}."
+            )
         model = _require_str(entry, "model", origin, context=f"variant {vid!r}")
 
         prompt_rel = _require_str(entry, "prompt", origin, context=f"variant {vid!r}")
@@ -256,16 +282,24 @@ def _parse_variants(
                 max_tokens=_parse_max_tokens(knobs.get("max_tokens"), vid, origin),
                 effort=_parse_effort(knobs.get("effort"), vid, origin),
                 thinking=_parse_thinking(knobs.get("thinking"), vid, origin),
-                params={
-                    k: v
-                    for k, v in entry.items()
-                    if k not in {"id", "model", "prompt", *_VARIANT_KNOBS}
-                },
+                params=validate_params(entry.get("params") or {}, f"{origin}: variant {vid!r}"),
+                passthrough=_parse_passthrough(entry.get("passthrough"), vid, origin),
             )
         )
 
     _reject_duplicates([v.id for v in variants], "variant", origin)
     return tuple(variants)
+
+
+def _parse_passthrough(raw: Any, vid: str, origin: Path) -> dict[str, Any]:
+    """Unchecked vendor parameters, accepted only as an explicit opt-in."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError(
+            f"{origin}: variant {vid!r} 'passthrough' must be a non-empty mapping"
+        )
+    return dict(raw)
 
 
 def _parse_max_tokens(value: Any, vid: str, origin: Path) -> int:

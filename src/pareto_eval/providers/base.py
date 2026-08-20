@@ -43,6 +43,8 @@ class Request:
     effort: str | None = None
     thinking: bool = False
     tools: tuple[ToolSpec, ...] = ()
+    params: Mapping[str, Any] = field(default_factory=dict)
+    passthrough: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

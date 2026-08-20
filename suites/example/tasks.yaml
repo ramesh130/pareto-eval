@@ -32,6 +32,17 @@ variants:
     model: claude-sonnet-5
     prompt: prompts/terse.md
     effort: low
+  # Model parameters go under `params:` and are validated when the suite loads,
+  # then checked against the specific model before any call. Haiku 4.5 still
+  # accepts sampling; the current generation removed it and returns a 400, so
+  # setting this on sonnet-5 would be refused here rather than on the wire.
+  - id: haiku-warm
+    model: claude-haiku-4-5
+    prompt: prompts/terse.md
+    effort: null
+    thinking: false
+    params:
+      temperature: 0.8
 
 # Tools are suite-level: every task sees the same set. A task expecting a tool
 # that is not declared here is rejected at load, since the model would never be
