@@ -25,3 +25,4 @@ out/
 
 # Fetched label sets are not redistributed -- see scripts/fetch_judges_verdict.py
 labels/*.json
+labels/*.jsonl

@@ -127,6 +127,39 @@ derived by hand instead. An answer you can derive is a better anchor than one
 you can only cite -- which is the same argument this project makes about judge
 scores, turned on a published figure.
 
+### Our first live calibration against their labels
+
+`gpt-5.6-luna` judging all 200 released items on 2026-08-20, graded against the
+three annotators, $0.025 of API spend. The judge produced a usable label for
+every item; none were dropped.
+
+| weighting | baseline mu | sigma | judge kappa | z | verdict |
+|---|---|---|---|---|---|
+| unweighted | 0.410 | 0.044 | 0.391 | -0.42 | human-like |
+| linear | 0.477 | 0.055 | 0.509 | +0.58 | human-like |
+| quadratic | 0.523 | 0.064 | 0.617 | **+1.46** | **super-consistent** |
+
+Two things worth keeping.
+
+**The weighting choice flips the verdict.** Identical items, identical judge
+labels, identical human labels -- and whether this judge is reported as
+ordinary or flagged as super-consistent depends entirely on how far apart you
+decide 0 and 0.5 are. That is why `calibrate()` refuses to pick a default: it
+is a judgement about the rubric, and here it is the difference between two
+different answers about the same model.
+
+**The annotators were not using the same scale.** Annotator_1 never once used
+0.5 across 200 items (93 zeros, 107 ones); Annotators 2 and 3 used it 39 and 34
+times. The judge used it 74 times. So a large share of the judge-human
+disagreement is the judge choosing a middle value that one annotator had
+effectively removed from their own vocabulary -- which is exactly the
+disagreement quadratic weighting forgives most, and explains why the verdict
+moves as much as it does.
+
+That is a finding about the label set, not about the judge, and it is the kind
+of thing an aggregate kappa hides. It also argues for reporting the label
+distribution alongside any calibration.
+
 ### Open questions before adopting their method
 
 1. **Their method needs at least 3 annotators; our roadmap assumes fewer.**

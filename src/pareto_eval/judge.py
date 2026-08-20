@@ -241,6 +241,24 @@ def _append(path: Path, judgement: Judgement) -> None:
 
 
 @dataclass(frozen=True)
+class ItemJudgement:
+    """What the judge said about one item.
+
+    Deliberately carries no human labels. Those belong to whoever published the
+    label set -- NVIDIA's are CC BY-SA -- and this file is ours. The item_id
+    joins the two back together at analysis time.
+    """
+
+    item_id: str
+    label: str | None
+    cost_usd: float
+    latency_ms: float
+    tokens_in: int
+    tokens_out: int
+    error: str | None = None
+
+
+@dataclass(frozen=True)
 class LabelSetJudgement:
     """The judge's labels over a label set, aligned with the humans'."""
 
@@ -250,6 +268,7 @@ class LabelSetJudgement:
     n_items: int
     n_unparseable: int
     n_failed: int
+    per_item: tuple[ItemJudgement, ...] = ()
 
 
 def judge_labelset(
@@ -259,6 +278,7 @@ def judge_labelset(
     judge_model: str,
     price_tables: Mapping[str, PriceTable] | None = None,
     run_date: date | None = None,
+    record_path: str | Path | None = None,
 ) -> LabelSetJudgement:
     """Grade every item in a label set, then align with the human labels.
 
@@ -275,8 +295,22 @@ def judge_labelset(
 
     kept: list[int] = []
     judge_labels: list[str] = []
+    per_item: list[ItemJudgement] = []
     spend = 0.0
     unparseable = failed = 0
+
+    # Written as they land, for the same reason run rows are: the calls cost
+    # money, and re-analysing what was already paid for should be free.
+    record = Path(record_path) if record_path else None
+    if record is not None and record.exists():
+        record.unlink()
+
+    def keep(entry: ItemJudgement) -> None:
+        per_item.append(entry)
+        if record is not None:
+            with record.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(asdict(entry), ensure_ascii=False) + "\n")
+                handle.flush()
 
     for index, item in enumerate(labelset.items):
         request = Request(
@@ -288,22 +322,31 @@ def judge_labelset(
         )
         try:
             completion = provider.complete(request)
-        except ProviderError:
+        except ProviderError as exc:
             failed += 1
+            keep(ItemJudgement(item.item_id, None, 0.0, 0.0, 0, 0, error=str(exc)))
             continue
 
-        spend += price.cost_usd(
+        cost = price.cost_usd(
             tokens_in=completion.tokens_in,
             tokens_out=completion.tokens_out,
             cache_read_tokens=completion.cache_read_tokens,
             cache_write_tokens=completion.cache_write_tokens,
         )
+        spend += cost
+
         try:
-            judge_labels.append(parse_label(completion.text, expectation))
-        except JudgeError:
+            label = parse_label(completion.text, expectation)
+        except JudgeError as exc:
             unparseable += 1
+            keep(ItemJudgement(item.item_id, None, cost, completion.latency_ms,
+                               completion.tokens_in, completion.tokens_out, error=str(exc)))
             continue
+
+        judge_labels.append(label)
         kept.append(index)
+        keep(ItemJudgement(item.item_id, label, cost, completion.latency_ms,
+                           completion.tokens_in, completion.tokens_out))
 
     if not kept:
         raise ValueError(
@@ -322,4 +365,17 @@ def judge_labelset(
         n_items=len(kept),
         n_unparseable=unparseable,
         n_failed=failed,
+        per_item=tuple(per_item),
     )
+
+
+def read_item_judgements(path: str | Path) -> list[ItemJudgement]:
+    """Re-read a calibration's per-item labels. Re-analysing is free."""
+    p = Path(path)
+    if not p.is_file():
+        return []
+    return [
+        ItemJudgement(**json.loads(line))
+        for line in p.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]

@@ -160,8 +160,12 @@ def _calibrate(args: argparse.Namespace) -> int:
             print(line)
         print(flush=True)
 
+    labels_path = Path(args.out).with_suffix(".labels.jsonl")
     graded = judge_labelset(
-        labelset, _provider_for_model(args.judge_model), judge_model=args.judge_model
+        labelset,
+        _provider_for_model(args.judge_model),
+        judge_model=args.judge_model,
+        record_path=labels_path,
     )
     weights = None if args.weights == "none" else args.weights
     result = calibrate(
@@ -205,6 +209,7 @@ def _calibrate(args: argparse.Namespace) -> int:
     print(f"  {result.reason}")
     print(f"  quality reportable: {result.may_report_quality}")
     print(f"  written to {args.out}")
+    print(f"  per-item judge labels in {labels_path}")
     return 0 if result.may_report_quality else 1
 
 

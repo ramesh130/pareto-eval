@@ -195,3 +195,49 @@ def test_reformatting_a_label_set_does_not_change_its_identity(tmp_path):
     reindented = json.dumps(json.loads(path.read_text()), indent=8)
     (tmp_path / "wide.json").write_text(reindented, encoding="utf-8")
     assert load_labelset(tmp_path / "wide.json").content_hash == ls.content_hash
+
+
+# --- per-item labels are persisted -------------------------------------------
+
+
+def test_judge_labels_are_persisted_as_they_land(tmp_path):
+    """Same rule as run rows: the calls cost money, so re-analysing what was
+    already paid for must be free. Without this a calibration threw away 200
+    labels and any later question meant paying again."""
+    from pareto_eval.judge import read_item_judgements
+
+    path = tmp_path / "c.labels.jsonl"
+    graded = judge_labelset(
+        make(), echoing("ann"), judge_model="claude-haiku-4-5", record_path=path
+    )
+
+    stored = read_item_judgements(path)
+    assert [j.label for j in stored] == list(graded.judge_labels)
+    assert [j.item_id for j in stored] == [r["item_id"] for r in rows()]
+    assert all(j.cost_usd > 0 for j in stored)
+
+
+def test_persisted_labels_carry_no_human_labels(tmp_path):
+    """Human labels belong to whoever published the label set -- NVIDIA's are
+    CC BY-SA. This file is ours; item_id joins them back together."""
+
+    path = tmp_path / "c.labels.jsonl"
+    judge_labelset(make(), echoing("ann"), judge_model="claude-haiku-4-5", record_path=path)
+
+    fields = set(json.loads(path.read_text().splitlines()[0]))
+    assert fields == {"item_id", "label", "cost_usd", "latency_ms",
+                      "tokens_in", "tokens_out", "error"}
+
+
+def test_an_unparseable_item_is_still_recorded_with_its_reason(tmp_path):
+    from pareto_eval.judge import read_item_judgements
+
+    replies = iter(["1", "waffle", "0.5", "1", "0", "0.5"])
+    provider = FakeProvider(lambda req: FakeReply(text=next(replies)))
+    path = tmp_path / "c.labels.jsonl"
+    judge_labelset(make(), provider, judge_model="claude-haiku-4-5", record_path=path)
+
+    stored = read_item_judgements(path)
+    assert len(stored) == 6  # every item accounted for, not just the usable ones
+    bad = [j for j in stored if j.label is None]
+    assert len(bad) == 1 and "no declared label" in bad[0].error
