@@ -13,14 +13,30 @@ with nobody. Kappa asks "do these say the same thing, beyond what chance would
 produce anyway?" Reporting correlation alone is how a judge gets called
 validated when it has only been called consistent.
 
-THE THRESHOLD IS A CONVENTION, AND IS LABELLED ONE
---------------------------------------------------
-0.80 is Akoglu's "very strong" band, borrowed exactly as Landis & Koch's 0.6
-was borrowed for kappa -- and this project rejected that constant as the gate
-for good reasons, which apply here too. So the screen is not the verdict. It
-eliminates judges that cannot even track the humans, and the verdict remains
-the z-score against a measured human baseline. A judge passing this screen has
-been told nothing except that it is worth measuring properly.
+THE SCREEN IS RELATIVE, FOR THE SAME REASON THE GATE IS
+-------------------------------------------------------
+The obvious screen is Akoglu's "very strong" band, r >= 0.80, which is what
+Judge's Verdict uses. We implemented that first and it immediately rejected a
+judge correlating with the humans at 0.652 -- on data where the humans manage
+only 0.537 with each other. Every annotator would have failed their own screen.
+
+That is the same failure that made an absolute kappa gate untenable: a borrowed
+constant cannot know what agreement is achievable on your data, and applied to
+a lower ceiling it rejects judges that are fine by the only standard available.
+
+So the screen asks the same question the gate does -- how does the judge compare
+to how the humans compare to each other?
+
+    z = (r_judge - mu_r) / sigma_r      over the pairwise human correlations
+
+and fails a judge only at z < -1, meaningfully worse than a typical pair of
+annotators. It is one-sided on purpose: a judge correlating MORE than the
+humans is not a screening concern, and whether that is good is exactly the
+question the kappa stage's super-consistent flag exists to raise.
+
+Like the gate, this needs three raters -- sigma over the pairwise correlations
+does not exist at two -- and falls back to the absolute 0.80 below that,
+labelled degraded. See docs/decisions.md.
 """
 
 from __future__ import annotations
@@ -29,8 +45,16 @@ import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-# Akoglu (2018), "very strong" correlation. A convention, not a measurement.
+# Akoglu (2018), "very strong" correlation. A convention, used only when there
+# are too few raters to measure a baseline, and reported as degraded when it is.
 CORRELATION_THRESHOLD = 0.80
+
+# Same as the kappa gate: sigma over the pairwise human correlations does not
+# exist with fewer than three raters.
+MIN_RATERS_FOR_BASELINE = 3
+
+# Within one standard deviation of the human mean, matching the gate.
+SCREEN_Z = 1.0
 
 
 @dataclass(frozen=True)
@@ -38,8 +62,11 @@ class CorrelationResult:
     mean_r: float
     per_human: Mapping[str, float]
     human_pairwise: Mapping[str, float]
-    threshold: float
     passed: bool
+    reason: str
+    z: float | None = None
+    degraded: bool = False
+    absolute_threshold: float = CORRELATION_THRESHOLD
 
     @property
     def human_mean_r(self) -> float:
@@ -47,19 +74,14 @@ class CorrelationResult:
         return statistics.fmean(self.human_pairwise.values()) if self.human_pairwise else 0.0
 
     @property
-    def threshold_exceeds_humans(self) -> bool:
-        """True when the screen demands more of the judge than the humans manage.
-
-        A borrowed constant applied to data whose achievable ceiling is lower
-        rejects judges that are, by the only available standard, fine. This is
-        the same failure that made an absolute kappa gate untenable, so it is
-        surfaced rather than left to be discovered.
-        """
-        return self.threshold > self.human_mean_r
+    def human_stdev_r(self) -> float:
+        """Population, not sample: these are all the pairs there are."""
+        return statistics.pstdev(self.human_pairwise.values()) if self.human_pairwise else 0.0
 
     def __str__(self) -> str:  # pragma: no cover - presentation only
-        verdict = "passed" if self.passed else "FAILED"
-        return f"r={self.mean_r:.3f} vs threshold {self.threshold} ({verdict})"
+        state = "passed" if self.passed else "FAILED"
+        z = f" z={self.z:+.2f}" if self.z is not None else " [DEGRADED]"
+        return f"r={self.mean_r:.3f}{z} ({state})"
 
 
 def pearson_r(a: Sequence[float], b: Sequence[float]) -> float:
@@ -92,9 +114,9 @@ def correlation_screen(
     humans: Mapping[str, Sequence[str]],
     scores: Mapping[str, float],
     *,
-    threshold: float = CORRELATION_THRESHOLD,
+    absolute_threshold: float = CORRELATION_THRESHOLD,
 ) -> CorrelationResult:
-    """Correlate the judge against each human, and the humans against each other.
+    """Screen the judge against how well the humans correlate with each other.
 
     `scores` maps each label to its numeric value; correlation is a question
     about numbers, and the label strings do not carry them.
@@ -119,10 +141,54 @@ def correlation_screen(
     }
 
     mean_r = statistics.fmean(per_human.values())
+    common = {
+        "mean_r": mean_r,
+        "per_human": per_human,
+        "human_pairwise": pairwise,
+        "absolute_threshold": absolute_threshold,
+    }
+
+    baseline_mean = statistics.fmean(pairwise.values()) if pairwise else 0.0
+    baseline_stdev = statistics.pstdev(pairwise.values()) if pairwise else 0.0
+
+    if len(humans) < MIN_RATERS_FOR_BASELINE or baseline_stdev == 0.0:
+        why = (
+            f"only {len(humans)} rater(s)"
+            if len(humans) < MIN_RATERS_FOR_BASELINE
+            else "the human correlations have zero spread"
+        )
+        passed = mean_r >= absolute_threshold
+        return CorrelationResult(
+            **common,
+            passed=passed,
+            degraded=True,
+            z=None,
+            reason=(
+                f"{why}, so there is no baseline to screen against. Fell back to the "
+                f"absolute {absolute_threshold} convention, which is not a measurement: "
+                f"the judge's r is {mean_r:.3f}."
+            ),
+        )
+
+    z = (mean_r - baseline_mean) / baseline_stdev
+    passed = z >= -SCREEN_Z
     return CorrelationResult(
-        mean_r=mean_r,
-        per_human=per_human,
-        human_pairwise=pairwise,
-        threshold=threshold,
-        passed=mean_r >= threshold,
+        **common,
+        passed=passed,
+        degraded=False,
+        z=z,
+        reason=(
+            f"the judge correlates with the humans at {mean_r:.3f}; they correlate with "
+            f"each other at {baseline_mean:.3f} +/- {baseline_stdev:.3f} (z={z:+.2f}). "
+            + (
+                # One-sided: passing means "not meaningfully worse", which
+                # includes correlating MORE than the humans do. Calling that
+                # "within the range" would be wrong, and calling it good would
+                # pre-empt the super-consistent flag at step two.
+                "That is not meaningfully worse than a typical pair of annotators."
+                if passed
+                else "That is meaningfully worse than a typical pair of annotators, so "
+                "agreement is not worth measuring."
+            )
+        ),
     )

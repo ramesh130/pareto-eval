@@ -1,0 +1,99 @@
+# Design decisions
+
+Decisions that were argued rather than assumed, with what forced them. Each one
+changed behaviour someone could otherwise have reasonably expected, so the
+reasoning is recorded where it can be disagreed with later.
+
+`DESIGN.md` says how the architecture is shaped. This says why particular
+judgement calls went the way they did.
+
+---
+
+## 1. The kappa gate is relative to a measured human baseline, not an absolute constant
+
+**2026-08-19.** Prompted by Han et al., *Judge's Verdict* (arXiv:2510.09738).
+
+The original gate was Cohen's kappa >= 0.6, from Landis & Koch (1977). That is
+a convention about a different domain with no connection to the task being
+judged, and it answers the wrong question. What matters is not whether a judge
+clears an arbitrary bar but whether it agrees with your annotators about as
+well as they agree with each other.
+
+The gate became `z = (kappa_judge - mu_human) / sigma_human` over the pairwise
+human-human kappas, three-valued: below-baseline refuses, human-like reports,
+super-consistent reports with a flag. The third state exists because higher
+kappa is not monotonically better -- a judge agreeing with humans more than
+they agree with each other may be flattening ambiguity they legitimately
+disagree about, and the literature does not resolve which it is.
+
+**Consequence:** the gate needs three raters, since sigma over the pairwise
+kappas does not exist at two. Below that it falls back to the absolute 0.6
+floor and is labelled degraded, because a convention clearly marked as one is
+honest in a way an unmarked convention is not.
+
+## 2. Ordinal weighting is a required argument with no default
+
+**2026-08-20.**
+
+`calibrate()` and `human_baseline()` refuse to run without an explicit
+`weights=`. Ordinal distance is a judgement about what a rubric's labels mean,
+not a technical detail, and it moves the answer materially.
+
+The argument was made from principle and a synthetic example. The live
+calibration then settled it with real numbers: the same 200 items, the same
+judge labels, the same annotators gave
+
+| weighting | judge kappa | z | verdict |
+|---|---|---|---|
+| unweighted | 0.391 | -0.42 | human-like |
+| linear | 0.509 | +0.58 | human-like |
+| quadratic | 0.617 | +1.46 | **super-consistent** |
+
+Whether that model is reported as ordinary or flagged depends entirely on how
+far apart you decide 0 and 0.5 are. A default would have made that choice
+silently.
+
+**Consequence:** `cohens_kappa()` still defaults to unweighted, which is
+correct for nominal pass/fail. The demand sits at the calibration layer, where
+a rubric's scale becomes an assumption rather than a fact.
+
+## 3. The correlation screen is relative too
+
+**2026-08-20.** Supersedes the absolute r >= 0.80 implemented the same day.
+
+*Judge's Verdict* screens judges on Pearson r >= 0.80 -- Akoglu's "very strong"
+band -- before measuring agreement. We implemented that faithfully first, and
+on our own data it immediately did something indefensible:
+
+| | mean Pearson r |
+|---|---|
+| judge (`gpt-5.6-luna`) vs the humans | **0.652** |
+| the humans vs each other | **0.537** (0.614, 0.458, 0.537) |
+
+The judge tracks the annotators better than they track each other, and the
+screen rejected it. Every annotator would have failed their own screen.
+
+This is decision 1's argument arriving by a second route. A borrowed constant
+cannot know what agreement is achievable on your data; applied to a lower
+ceiling it rejects judges that are fine by the only standard available. Keeping
+the absolute screen while insisting the kappa gate be relative would have been
+incoherent.
+
+The screen now asks the same question the gate does:
+
+    z = (r_judge - mu_r) / sigma_r      over the pairwise human correlations
+
+and fails a judge only at `z < -1`. It is **one-sided on purpose**: a judge
+correlating more than the humans is not a screening concern, and whether that
+is good is precisely the question the kappa stage's super-consistent flag
+exists to raise. Answering it at step one would pre-empt step two.
+
+**Consequences:**
+
+- Same three-rater requirement, same degraded fallback to the absolute 0.80,
+  labelled as a convention when it is used.
+- The screen keeps its job. It still eliminates judges that cannot track the
+  humans at all, and a judge passing it has been told nothing except that it is
+  worth measuring properly.
+- We now deviate from the published method. That is deliberate and recorded
+  here; `docs/related-work.md` carries the measurement that forced it.

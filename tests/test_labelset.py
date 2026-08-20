@@ -255,13 +255,14 @@ def test_a_failed_correlation_screen_blocks_the_gate_whatever_kappa_says(tmp_pat
             degraded=False, reason="agrees like a typical annotator.", per_human_kappa={},
         ),
         correlation=CorrelationResult(
-            mean_r=0.4, per_human={}, human_pairwise={}, threshold=0.8, passed=False,
+            mean_r=0.4, per_human={}, human_pairwise={}, passed=False,
+            reason="meaningfully worse than a typical pair of annotators.", z=-3.1,
         ),
         judge_model="m", labelset="demo", labelset_hash="abc", weights=None,
     )
     assert record.result.may_report_quality is True
     assert record.may_report_quality is False
-    assert "below the 0.8 screen" in record.reason
+    assert "screened out on correlation" in record.reason
 
     path = tmp_path / "c.json"
     save_calibration(record, path)

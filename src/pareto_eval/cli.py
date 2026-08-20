@@ -93,13 +93,14 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     cal.add_argument(
-        "--correlation-threshold",
+        "--absolute-correlation-threshold",
         type=float,
         default=CORRELATION_THRESHOLD,
+        dest="absolute_correlation_threshold",
         help=(
-            f"screen out a judge whose mean correlation with the humans is below this "
-            f"(default {CORRELATION_THRESHOLD}, Akoglu's 'very strong' band -- a "
-            "convention, not a measurement)"
+            f"fallback used only when there are too few raters to measure a "
+            f"correlation baseline (default {CORRELATION_THRESHOLD}, Akoglu's 'very "
+            "strong' band -- a convention, not a measurement)"
         ),
     )
     cal.add_argument("--out", default="calibration.json", help="where to write the record")
@@ -182,7 +183,7 @@ def _calibrate(args: argparse.Namespace) -> int:
         list(graded.judge_labels),
         graded.ratings,
         dict(labelset.labels),
-        threshold=args.correlation_threshold,
+        absolute_threshold=args.absolute_correlation_threshold,
     )
     weights = None if args.weights == "none" else args.weights
     result = calibrate(
@@ -211,20 +212,16 @@ def _calibrate(args: argparse.Namespace) -> int:
     print(f"  judge spend ${graded.spend_usd:.6f}")
     print()
 
-    print(f"step 1  correlation   mean r={screen.mean_r:.3f} "
-          f"vs threshold {screen.threshold}  -> {'pass' if screen.passed else 'FAIL'}")
+    zed = f"z={screen.z:+.2f}" if screen.z is not None else "[DEGRADED]"
+    print(f"step 1  correlation   judge r={screen.mean_r:.3f}  {zed}  "
+          f"-> {'pass' if screen.passed else 'FAIL'}")
     for name, value in sorted(screen.per_human.items()):
         print(f"    vs {name:25} {value:+.3f}")
+    print(f"    human baseline r={screen.human_mean_r:.3f} "
+          f"+/- {screen.human_stdev_r:.3f} over {len(screen.human_pairwise)} pair(s)")
     for pair, value in sorted(screen.human_pairwise.items()):
-        print(f"    human {pair:23} {value:+.3f}")
-    print(f"    humans with each other, mean {screen.human_mean_r:+.3f}")
-    if screen.threshold_exceeds_humans:
-        print()
-        print(f"    NOTE: the {screen.threshold} threshold is above what the humans")
-        print(f"    themselves reach ({screen.human_mean_r:.3f}). A borrowed constant applied")
-        print("    to data with a lower ceiling rejects judges that are fine by the")
-        print("    only standard available -- the same failure that made an absolute")
-        print("    kappa gate untenable. Consider --correlation-threshold.")
+        print(f"    {pair:28} {value:+.3f}")
+    print(f"    {screen.reason}")
     print()
     print("step 2  agreement")
 

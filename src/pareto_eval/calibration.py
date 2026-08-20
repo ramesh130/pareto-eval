@@ -331,12 +331,7 @@ class CalibrationRecord:
     @property
     def reason(self) -> str:
         if self.correlation is not None and not self.correlation.passed:
-            return (
-                f"the judge's mean correlation with the humans is "
-                f"{self.correlation.mean_r:.3f}, below the {self.correlation.threshold} "
-                "screen: it does not even track their scores, so agreement is not worth "
-                "measuring. (The threshold is a convention, not a measurement.)"
-            )
+            return f"screened out on correlation: {self.correlation.reason}"
         return self.result.reason
 
     def to_dict(self) -> dict[str, Any]:
@@ -368,8 +363,12 @@ class CalibrationRecord:
                     "mean_r": self.correlation.mean_r,
                     "per_human": dict(self.correlation.per_human),
                     "human_pairwise": dict(self.correlation.human_pairwise),
-                    "threshold": self.correlation.threshold,
+                    "human_mean_r": self.correlation.human_mean_r,
+                    "z": self.correlation.z,
+                    "degraded": self.correlation.degraded,
+                    "absolute_threshold": self.correlation.absolute_threshold,
                     "passed": self.correlation.passed,
+                    "reason": self.correlation.reason,
                 }
             ),
             "gate_passed": self.may_report_quality,
@@ -420,8 +419,11 @@ def load_calibration(path: str | Path) -> CalibrationRecord:
                 mean_r=corr["mean_r"],
                 per_human=corr["per_human"],
                 human_pairwise=corr.get("human_pairwise", {}),
-                threshold=corr["threshold"],
+                z=corr.get("z"),
+                degraded=corr.get("degraded", False),
+                absolute_threshold=corr.get("absolute_threshold", 0.80),
                 passed=corr["passed"],
+                reason=corr.get("reason", ""),
             )
         ),
         judge_model=raw["judge_model"],

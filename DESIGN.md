@@ -84,6 +84,13 @@ committed baseline frontier?**
 - **On the frontier but different** → report as a trade. Never auto-fail. A
   human decides whether that trade is wanted.
 
+## Decisions
+
+Judgement calls that changed behaviour someone could reasonably have
+expected -- the relative kappa gate, required ordinal weighting, the
+relative correlation screen -- are argued in `docs/decisions.md` rather
+than left to be inferred from the code.
+
 ## Layout rationale
 
 `src/` layout so tests import the installed package rather than accidentally
