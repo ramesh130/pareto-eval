@@ -36,7 +36,7 @@ from typing import Any, NoReturn
 from .aggregate import AGGREGATION, aggregate_all
 from .pricing import PriceTable, default_price_tables, provider_for_model
 from .providers.base import Provider, ProviderError, Request
-from .scorers import score_with
+from .scorers import score_with, spec_for
 from .suite import Suite, Variant
 from .types import OperatingPoint, Output, RunResult
 from .version import __version__
@@ -71,6 +71,7 @@ class Run:
     results: tuple[RunResult, ...]
     points: tuple[OperatingPoint, ...]
     dry_run: bool
+    pending_scorers: tuple[str, ...] = ()
 
 
 def run_suite(
@@ -187,11 +188,14 @@ def run_suite(
 
             price = rates[variant.model]
             scored = Output(text=completion.text, tool_calls=completion.tool_calls)
+            # A deferred scorer needs a model, so the row is left unscored and
+            # `pareto-eval judge` fills it in. Aggregation refuses until then.
+            deferred = spec_for(task.scorer).deferred
             result = RunResult(
                 variant_id=variant.id,
                 task_id=task.id,
                 output=completion.text,
-                score=score_with(task.scorer, scored, task.expectation),
+                score=None if deferred else score_with(task.scorer, scored, task.expectation),
                 cost_usd=price.cost_usd(
                     tokens_in=completion.tokens_in,
                     tokens_out=completion.tokens_out,
@@ -205,6 +209,7 @@ def run_suite(
                     "model": variant.model,
                     "provider": vendors[variant.model],
                     "scorer": task.scorer,
+                    "pending_scorer": task.scorer if deferred else None,
                     "effort": variant.effort,
                     "thinking": variant.thinking,
                     "max_tokens": variant.max_tokens,
@@ -224,6 +229,31 @@ def run_suite(
             )
             _append_row(results_path, result)
             results.append(result)
+
+    # A suite with deferred scorers is not finished when the calls are: those
+    # rows have no score yet, and aggregating would either invent one or refuse.
+    # The run stops here with the raw rows on disk, which is the whole point of
+    # the judge being a separate, separately-billed pass.
+    pending = sorted({t.scorer for t in suite.tasks if spec_for(t.scorer).deferred})
+    if pending:
+        _write_json(
+            directory / MANIFEST_FILE,
+            {
+                **manifest,
+                "finished_at": _utc_now(),
+                "status": "awaiting_judgement",
+                "pending_scorers": pending,
+            },
+        )
+        return Run(
+            run_id=run_id,
+            directory=directory,
+            suite=suite,
+            results=tuple(results),
+            points=(),
+            dry_run=dry_run,
+            pending_scorers=tuple(pending),
+        )
 
     points = aggregate_all(
         results,

@@ -1,0 +1,236 @@
+"""The judging pass: a second, separately-billed run over the persisted rows.
+
+WHY SEPARATE
+------------
+Judging needs a model, and the eval's raw rows already contain everything a
+judge needs to see. Running it as its own pass keeps three things true:
+
+- The deterministic scorers stay pure and network-free.
+- The judge's cost and latency are the cost of the INSTRUMENT, not of the
+  system under test. They are recorded in `judgements.jsonl` and never folded
+  into a variant's cost axis, for the same reason the warm-up call is not: a
+  variant must not be billed for something it did not spend.
+- Re-judging does not require re-running. Re-running costs money.
+
+THE JUDGE MODEL IS PINNED
+-------------------------
+One model judges every variant in a run. Grading two variants with two
+different instruments and then comparing them measures the instruments as much
+as the variants, so the model is recorded on every judgement and a run judged
+by a different one is a different measurement.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+from .pricing import PriceTable, default_price_tables, provider_for_model
+from .providers.base import Provider, ProviderError, Request
+from .scorers.llm_judge import JudgeError, build_prompt, parse_label, score_for
+from .suite import Suite, Task
+from .types import Output, RunResult, ToolCall
+
+JUDGEMENTS_FILE = "judgements.jsonl"
+
+# A label and nothing else. Generous enough for a model that adds a stray word
+# before complying, tight enough that a rambling verdict is cut off and fails
+# to parse -- which is the correct outcome, not a loss.
+JUDGE_MAX_TOKENS = 64
+
+
+@dataclass(frozen=True)
+class Judgement:
+    """One judge verdict on one (variant, task) row."""
+
+    variant_id: str
+    task_id: str
+    label: str | None
+    score: float | None
+    judge_model: str
+    cost_usd: float
+    latency_ms: float
+    tokens_in: int
+    tokens_out: int
+    error: str | None = None
+
+
+def judge_run(
+    directory: str | Path,
+    suite: Suite,
+    results: Sequence[RunResult],
+    provider: Provider,
+    *,
+    judge_model: str,
+    price_tables: Mapping[str, PriceTable] | None = None,
+    run_date: date | None = None,
+) -> list[Judgement]:
+    """Judge every row a deferred scorer left unscored.
+
+    Writes `judgements.jsonl` as it goes, for the same reason the runner writes
+    rows as they land: the calls cost money.
+    """
+    tables = price_tables if price_tables is not None else default_price_tables()
+    price = tables[provider_for_model(judge_model, tables)].price_for(
+        judge_model, run_date or date.today()
+    )
+
+    tasks = {task.id: task for task in suite.tasks}
+    pending = [r for r in results if r.score is None and not r.meta.get("warmup")]
+    path = Path(directory) / JUDGEMENTS_FILE
+
+    judgements: list[Judgement] = []
+    for row in pending:
+        task = tasks.get(row.task_id)
+        if task is None:
+            raise ValueError(
+                f"row for task {row.task_id!r} has no matching task in suite "
+                f"{suite.fingerprint}. The run and the suite have diverged; re-run rather "
+                "than judging rows the suite no longer describes."
+            )
+        judgement = _judge_one(row, task, provider, judge_model, price)
+        _append(path, judgement)
+        judgements.append(judgement)
+
+    return judgements
+
+
+def _judge_one(row: RunResult, task: Task, provider: Provider, model: str, price: Any) -> Judgement:
+    prompt = build_prompt(_output_of(row), task.input, task.expectation)
+    request = Request(
+        model=model,
+        system="You are a strict grader. Reply with one label and nothing else.",
+        user=prompt,
+        max_tokens=JUDGE_MAX_TOKENS,
+        thinking=False,
+    )
+
+    try:
+        completion = provider.complete(request)
+    except ProviderError as exc:
+        return _failed(row, model, f"judge call failed: {exc}")
+
+    cost = price.cost_usd(
+        tokens_in=completion.tokens_in,
+        tokens_out=completion.tokens_out,
+        cache_read_tokens=completion.cache_read_tokens,
+        cache_write_tokens=completion.cache_write_tokens,
+    )
+
+    try:
+        label = parse_label(completion.text, task.expectation)
+    except JudgeError as exc:
+        # Recorded, not raised: the call was made and billed, and a judge that
+        # will not answer in the required form is a finding about the judge.
+        return Judgement(
+            variant_id=row.variant_id,
+            task_id=row.task_id,
+            label=None,
+            score=None,
+            judge_model=model,
+            cost_usd=cost,
+            latency_ms=completion.latency_ms,
+            tokens_in=completion.tokens_in,
+            tokens_out=completion.tokens_out,
+            error=str(exc),
+        )
+
+    return Judgement(
+        variant_id=row.variant_id,
+        task_id=row.task_id,
+        label=label,
+        score=score_for(label, task.expectation),
+        judge_model=model,
+        cost_usd=cost,
+        latency_ms=completion.latency_ms,
+        tokens_in=completion.tokens_in,
+        tokens_out=completion.tokens_out,
+    )
+
+
+def apply_judgements(
+    results: Sequence[RunResult], judgements: Sequence[Judgement]
+) -> list[RunResult]:
+    """Merge judge scores onto the rows, leaving the raw rows on disk untouched.
+
+    The judge's cost is deliberately NOT added to the row's `cost_usd`. That
+    axis is what the variant spent; the judge is the instrument measuring it.
+    """
+    by_key = {(j.variant_id, j.task_id): j for j in judgements}
+
+    merged: list[RunResult] = []
+    for row in results:
+        judgement = by_key.get((row.variant_id, row.task_id))
+        if judgement is None or row.score is not None:
+            merged.append(row)
+            continue
+        merged.append(
+            RunResult(
+                variant_id=row.variant_id,
+                task_id=row.task_id,
+                output=row.output,
+                score=judgement.score,
+                cost_usd=row.cost_usd,
+                latency_ms=row.latency_ms,
+                tokens_in=row.tokens_in,
+                tokens_out=row.tokens_out,
+                error=row.error or judgement.error,
+                meta={
+                    **row.meta,
+                    "judged_by": judgement.judge_model,
+                    "judge_label": judgement.label,
+                    "judge_cost_usd": judgement.cost_usd,
+                    "pending_scorer": None,
+                },
+            )
+        )
+    return merged
+
+
+def read_judgements(directory: str | Path) -> list[Judgement]:
+    path = Path(directory) / JUDGEMENTS_FILE
+    if not path.is_file():
+        return []
+    return [
+        Judgement(**json.loads(line))
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+
+def judge_spend(judgements: Sequence[Judgement]) -> float:
+    """What the instrument cost. Reported, never charged to a variant."""
+    return sum(j.cost_usd for j in judgements)
+
+
+def _output_of(row: RunResult) -> Output:
+    calls = tuple(
+        ToolCall(name=c["name"], arguments=c.get("arguments") or {})
+        for c in row.meta.get("tool_calls") or []
+    )
+    return Output(text=row.output, tool_calls=calls)
+
+
+def _failed(row: RunResult, model: str, message: str) -> Judgement:
+    return Judgement(
+        variant_id=row.variant_id,
+        task_id=row.task_id,
+        label=None,
+        score=None,
+        judge_model=model,
+        cost_usd=0.0,
+        latency_ms=0.0,
+        tokens_in=0,
+        tokens_out=0,
+        error=message,
+    )
+
+
+def _append(path: Path, judgement: Judgement) -> None:
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(asdict(judgement), ensure_ascii=False) + "\n")
+        handle.flush()

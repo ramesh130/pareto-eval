@@ -163,8 +163,9 @@ def test_the_smoke_suite_loads_and_can_run_today(tmp_path):
     assert {v.effort for v in suite.variants} == {"low", "high"}
 
 
-def test_the_example_suite_loads_but_names_scorers_that_are_not_built(tmp_path):
-    """It is the format reference, so it covers M2's scorers. Loading must
-    still succeed -- the refusal belongs at execution, where it is specific."""
+def test_the_example_suite_uses_every_scorer_and_all_of_them_are_built(tmp_path):
+    """It is the format reference, so it covers all three scorers. llm_judge is
+    built but deferred -- it runs in a second pass, not inline."""
     suite = load_suite(REPO / "suites" / "example")
-    assert suite.unimplemented_scorers() == ["llm_judge"]
+    assert suite.unimplemented_scorers() == []
+    assert {t.scorer for t in suite.tasks} == {"exact_match", "tool_call", "llm_judge"}

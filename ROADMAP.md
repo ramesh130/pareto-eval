@@ -61,7 +61,12 @@ Design recorded in `docs/related-work.md`; see CLAUDE.md non-negotiable #3.
       to avoid. The calls the model actually made are persisted on the row, so
       the distinction survives. Suites declare `tools:` at suite level, and a
       task expecting an undeclared tool is rejected at load
-- [ ] `scorers/llm_judge.py` — rubric-driven, returns a label not a vibe
+- [x] `scorers/llm_judge.py` — rubric-driven, returns a label from a closed
+      vocabulary. A reply outside it is an error, not a value to round off
+- [x] `pareto-eval judge runs/{id}` — a separate, separately-billed pass over
+      the persisted rows. The judge's cost is the instrument's, recorded in
+      `judgements.jsonl` and never charged to a variant's cost axis. The judge
+      model is pinned and recorded on every judgement
 - [ ] `labels/` — hand-label **with at least 3 raters**. Tedious, and the
       entire credibility of the judge rests on it. Three is not a preference:
       `sigma_human` is the spread of the pairwise human-human kappas and is
@@ -76,11 +81,12 @@ Design recorded in `docs/related-work.md`; see CLAUDE.md non-negotiable #3.
 - [ ] Human-human baseline and z-score classification: below-baseline /
       human-like / super-consistent
 - [ ] `pareto-eval calibrate` — reports the verdict, the baseline it was
-      measured against, and the rater count that produced it
-- [ ] **Gate on the verdict, not on an absolute number.** Below baseline,
-      refuse to report the judge's scores as quality. Super-consistent reports
-      the scores with the flag attached — it is neither a pass nor a failure,
-      and the harness does not decide which
+      measured against, and the rater count that produced it. Blocked only
+      on labels existing; the statistics behind it are built and tested
+- [x] **Gate on the verdict, not on an absolute number.** `aggregate()`
+      refuses to build an operating point from judge-scored rows unless a
+      calibration permitting it is supplied. Not a warning beside the number —
+      no number. Super-consistent still reports, with the flag attached
 - [ ] Degraded path: with fewer than 3 raters there is no baseline to measure
       against, so fall back to the absolute 0.6 floor and say plainly that it
       is a convention rather than a measurement

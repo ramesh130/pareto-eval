@@ -8,18 +8,21 @@ check by eye, and to say clearly when the numbers are not real.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from datetime import date
+from pathlib import Path
 
-from .aggregate import AGGREGATION
+from .aggregate import AGGREGATION, aggregate_all
 from .envfile import DEFAULT_ENV_FILE
 from .envfile import apply as apply_env_file
+from .judge import apply_judgements, judge_run, judge_spend
 from .pareto import dominated_by, frontier
 from .pricing import provider_for_model
 from .providers.base import Provider, ProviderError
 from .providers.fake import FakeProvider
-from .runner import Run, RunAborted, run_suite
+from .runner import MANIFEST_FILE, Run, RunAborted, read_results, run_suite
 from .suite import load_suite
 from .types import COST_USD, DEFAULT_AXES, LATENCY_P95_MS, QUALITY, OperatingPoint
 
@@ -32,6 +35,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     try:
+        if args.command == "judge":
+            return _judge(args)
         return _run(args)
     except RunAborted as exc:
         print(f"run aborted: {exc}", file=sys.stderr)
@@ -67,6 +72,25 @@ def _build_parser() -> argparse.ArgumentParser:
         type=date.fromisoformat,
         help="price the run as of this date instead of today (YYYY-MM-DD)",
     )
+    judge = sub.add_parser(
+        "judge",
+        help="score a run's deferred (llm_judge) rows in a second, separately-billed pass",
+    )
+    judge.add_argument("run_dir", help="a run directory produced by `pareto-eval run`")
+    judge.add_argument(
+        "--judge-model",
+        required=True,
+        help=(
+            "the model that grades. Required and pinned: grading variants with "
+            "different instruments would measure the instruments too."
+        ),
+    )
+    judge.add_argument(
+        "--env-file",
+        default=DEFAULT_ENV_FILE,
+        help="see `run --env-file`",
+    )
+
     run.add_argument(
         "--env-file",
         default=DEFAULT_ENV_FILE,
@@ -105,6 +129,64 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _judge(args: argparse.Namespace) -> int:
+    directory = Path(args.run_dir)
+    manifest = json.loads((directory / MANIFEST_FILE).read_text(encoding="utf-8"))
+    suite = load_suite(manifest["suite"]["path"])
+
+    if suite.fingerprint != manifest["suite"]["fingerprint"]:
+        raise ValueError(
+            f"the suite has changed since this run: manifest says "
+            f"{manifest['suite']['fingerprint']}, on disk it is {suite.fingerprint}. "
+            "Judging rows against a different suite would grade them by a rubric they "
+            "were never given."
+        )
+
+    loaded = apply_env_file(args.env_file)
+    if loaded is not None:
+        for line in loaded.describe():
+            print(line)
+        print(flush=True)
+
+    provider = _provider_for_model(args.judge_model)
+    results = read_results(directory)
+    judgements = judge_run(
+        directory, suite, results, provider, judge_model=args.judge_model
+    )
+
+    print(f"suite   {suite.fingerprint}")
+    print(f"judge   {args.judge_model}   {len(judgements)} row(s)")
+    failed = [j for j in judgements if j.error]
+    if failed:
+        print(f"  {len(failed)} judgement(s) failed: {failed[0].error}")
+    print(f"  judge spend ${judge_spend(judgements):.6f} "
+          "-- the instrument's cost, never charged to a variant")
+    print()
+
+    # The whole point of the gate: scored, and still refused.
+    merged = apply_judgements(results, judgements)
+    try:
+        aggregate_all(merged, meta={"suite": suite.fingerprint})
+    except ValueError as exc:
+        print("no operating point produced:")
+        print(f"  {exc}")
+        return 1
+    return 0
+
+
+def _provider_for_model(model: str) -> Provider:
+    vendor = provider_for_model(model)
+    if vendor == "anthropic":
+        from .providers.anthropic import AnthropicProvider
+
+        return AnthropicProvider()
+    if vendor == "openai":
+        from .providers.openai import OpenAIProvider
+
+        return OpenAIProvider()
+    raise ValueError(f"no provider implementation for vendor {vendor!r}")
+
+
 def _providers_for(args: argparse.Namespace, suite) -> Provider | dict[str, Provider]:
     """One provider per vendor the selected variants actually need.
 
@@ -136,10 +218,19 @@ def _providers_for(args: argparse.Namespace, suite) -> Provider | dict[str, Prov
 
 
 def _print_run(run: Run) -> None:
-    on_frontier = {p.variant_id for p in frontier(run.points, DEFAULT_AXES)}
-
     print(f"suite   {run.suite.fingerprint}   ({len(run.suite.tasks)} tasks)")
     print(f"run     {run.run_id}   ->  {run.directory}")
+
+    if run.pending_scorers:
+        print()
+        print(f"  {len(run.results)} row(s) persisted, none aggregated yet.")
+        print(f"  Scorer(s) {list(run.pending_scorers)} need a model, so they run as a")
+        print("  separate pass. No operating point exists until they have:")
+        print()
+        print(f"    pareto-eval judge {run.directory} --judge-model <model>")
+        return
+
+    on_frontier = {p.variant_id for p in frontier(run.points, DEFAULT_AXES)}
     if run.dry_run:
         print()
         print("  DRY RUN -- no model was called. Quality is zero because nothing")

@@ -53,9 +53,24 @@ def test_an_unquoted_numeric_expectation_is_rejected():
         spec_for("exact_match").validate({"expected": 1320.00})
 
 
-def test_an_unimplemented_scorer_refuses_rather_than_returning_zero(tmp_path):
-    with pytest.raises(ValueError, match="declared but not implemented yet"):
+def test_a_deferred_scorer_refuses_to_run_inline(tmp_path):
+    """It needs a model, so the runner leaves its rows unscored instead."""
+    with pytest.raises(ValueError, match="cannot score inline"):
         score_with("llm_judge", Output(text="anything"), {"rubric": "..."})
+
+
+def test_a_declared_but_unbuilt_scorer_refuses_rather_than_returning_zero(monkeypatch):
+    """No scorer is unbuilt today, so the mechanism is tested directly: a name
+    in the registry with no implementation must refuse, never score 0."""
+    from pareto_eval.scorers import SCORERS, ScorerSpec
+
+    monkeypatch.setitem(
+        SCORERS,
+        "future_scorer",
+        ScorerSpec("future_scorer", (), implemented=False, summary="M9"),
+    )
+    with pytest.raises(ValueError, match="declared but not implemented yet"):
+        score_with("future_scorer", Output(text="anything"), {})
 
 
 def test_a_bad_normalisation_step_fails_when_the_suite_loads(tmp_path):

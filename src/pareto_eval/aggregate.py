@@ -18,6 +18,18 @@ averaged, averaging what should be a percentile -- and none of them need a
 model to reproduce. Keeping this pure means every rule is tested against
 hand-built rows.
 
+TWO REFUSALS BEYOND THE OBVIOUS ONE
+-----------------------------------
+A row scored `None` has not been scored at all -- a deferred scorer owns it and
+the judge pass has not run. Treating that as 0.0 would report "the model failed
+this task" when what happened is "nobody has looked yet".
+
+A row scored by a judge cannot become quality until that judge has been
+calibrated. This is the point of `calibration.py`: an uncalibrated judge is an
+unvalidated instrument, so the harness refuses to build an operating point from
+its scores rather than printing a warning next to them. Pass a
+`CalibrationResult` whose verdict permits reporting, or get no point at all.
+
 WARM-UP ROWS ARE EXCLUDED
 -------------------------
 The first call of a run pays TLS and connection setup, and on a short suite
@@ -43,6 +55,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from .calibration import CalibrationResult
 from .types import COST_USD, LATENCY_P95_MS, QUALITY, OperatingPoint, RunResult
 
 AGGREGATION: Mapping[str, str] = {
@@ -82,6 +95,7 @@ def aggregate(
     results: Sequence[RunResult],
     *,
     meta: Mapping[str, Any] | None = None,
+    calibration: CalibrationResult | None = None,
 ) -> OperatingPoint:
     """Aggregate one variant's rows into its operating point."""
     warmups = len(results) - len(measured_rows(results))
@@ -91,6 +105,8 @@ def aggregate(
     variant_id = _single_variant(results)
     _reject_errors(results, variant_id)
     _reject_duplicate_tasks(results, variant_id)
+    _reject_unscored(results, variant_id)
+    _reject_uncalibrated_judge(results, variant_id, calibration)
 
     latencies = [r.latency_ms for r in results]
     p95, rank = percentile_nearest_rank(latencies, 0.95)
@@ -121,6 +137,7 @@ def aggregate_all(
     results: Sequence[RunResult],
     *,
     meta: Mapping[str, Any] | None = None,
+    calibration: CalibrationResult | None = None,
 ) -> list[OperatingPoint]:
     """One operating point per variant, in first-seen order."""
     grouped: dict[str, list[RunResult]] = {}
@@ -137,7 +154,7 @@ def aggregate_all(
             "comparable, and the frontier would silently compare them anyway."
         )
 
-    return [aggregate(rows, meta=meta) for rows in grouped.values()]
+    return [aggregate(rows, meta=meta, calibration=calibration) for rows in grouped.values()]
 
 
 def _reject_empty(results: Sequence[RunResult], warmups: int = 0) -> None:
@@ -174,6 +191,48 @@ def _reject_errors(results: Sequence[RunResult], variant_id: str) -> None:
             f"variant {variant_id!r} has {len(failed)} failed task(s): {failed}. "
             "Refusing to aggregate -- an errored task is not a zero score, and the "
             "raw rows are already on disk, so re-run only what failed."
+        )
+
+
+def _reject_unscored(results: Sequence[RunResult], variant_id: str) -> None:
+    """An unscored row is not a zero. Nobody has looked at it yet."""
+    pending: dict[str, str] = {
+        r.task_id: r.meta.get("pending_scorer") or "unknown"
+        for r in results
+        if r.score is None
+    }
+    if pending:
+        raise ValueError(
+            f"variant {variant_id!r} has {len(pending)} unscored task(s): {pending}. "
+            "A deferred scorer owns them and has not run; scoring them 0.0 would "
+            "report a failure that has not been observed. Run "
+            "`pareto-eval judge <run dir>` first."
+        )
+
+
+def _reject_uncalibrated_judge(
+    results: Sequence[RunResult], variant_id: str, calibration: CalibrationResult | None
+) -> None:
+    """Judge scores are not quality until the judge has been calibrated.
+
+    A warning here would be read by nobody, which is exactly the failure mode
+    `kappa.py` was written against. The point simply does not get built.
+    """
+    judged = sorted({r.meta["judged_by"] for r in results if r.meta.get("judged_by")})
+    if not judged:
+        return
+    if calibration is None:
+        raise ValueError(
+            f"variant {variant_id!r} has scores from judge(s) {judged} and no calibration "
+            "was supplied. An uncalibrated judge is an unvalidated instrument, so its "
+            "scores cannot be reported as quality. Calibrate it against human labels "
+            "first -- see CLAUDE.md non-negotiable #3."
+        )
+    if not calibration.may_report_quality:
+        raise ValueError(
+            f"variant {variant_id!r} has scores from judge(s) {judged}, whose calibration "
+            f"verdict is {calibration.verdict.value!r}: {calibration.reason} "
+            "Refusing to report these scores as quality."
         )
 
 

@@ -122,8 +122,17 @@ def test_an_unpriceable_model_stops_the_run_before_the_first_call(tmp_path):
     assert provider.requests == []
 
 
-def test_a_suite_needing_unbuilt_scorers_is_refused_before_the_first_call(tmp_path):
-    suite = build_suite(tmp_path / "s", scorer="llm_judge")
+def test_a_suite_needing_unbuilt_scorers_is_refused_before_the_first_call(
+    tmp_path, monkeypatch
+):
+    from pareto_eval.scorers import SCORERS, ScorerSpec
+
+    monkeypatch.setitem(
+        SCORERS,
+        "future_scorer",
+        ScorerSpec("future_scorer", (), implemented=False, summary="M9"),
+    )
+    suite = build_suite(tmp_path / "s", scorer="future_scorer")
     provider = correct_provider()
     with pytest.raises(ValueError, match="declared but not built yet"):
         run_suite(suite, provider, out_dir=tmp_path / "runs")
@@ -255,11 +264,17 @@ def test_a_provider_that_cannot_be_built_exits_nonzero_with_its_reason(tmp_path,
     assert list(tmp_path.iterdir()) == []  # failed before any run directory
 
 
-def test_running_a_suite_that_needs_m2_scorers_fails_with_a_specific_message(tmp_path, capsys):
+def test_a_suite_with_a_deferred_scorer_stops_and_says_what_to_run_next(tmp_path, capsys):
+    """The example suite includes an llm_judge task. The run persists its rows
+    and produces no operating point, because scoring those rows needs a model."""
     repo = Path(__file__).resolve().parent.parent
     code = main(["run", str(repo / "suites" / "example"), "--dry-run", "--out", str(tmp_path)])
-    assert code == 1
-    assert "llm_judge" in capsys.readouterr().err
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "no operating point exists" in out.lower()
+    assert "llm_judge" in out
+    assert "pareto-eval judge" in out
 
 
 # --- routing across vendors --------------------------------------------------

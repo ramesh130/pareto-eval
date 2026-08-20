@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..types import Output
-from . import exact_match, tool_call
+from . import exact_match, llm_judge, tool_call
 
 Scorer = Callable[[Output, Mapping[str, Any]], float]
 Validator = Callable[[Mapping[str, Any]], None]
@@ -29,6 +29,9 @@ class ScorerSpec:
     required_fields: tuple[str, ...]
     implemented: bool
     summary: str
+    # Deferred scorers need a model, so they cannot run inline during the eval.
+    # The runner leaves their rows unscored and `pareto-eval judge` fills them in.
+    deferred: bool = False
     score: Scorer | None = None
     validate: Validator | None = None
 
@@ -53,8 +56,10 @@ SCORERS: dict[str, ScorerSpec] = {
     "llm_judge": ScorerSpec(
         name="llm_judge",
         required_fields=("rubric",),
-        implemented=False,
-        summary="Rubric-driven judge, gated on kappa >= 0.6. (M2)",
+        implemented=True,
+        deferred=True,
+        summary="Rubric-driven judge; separate pass, and gated on calibration.",
+        validate=llm_judge.validate,
     ),
 }
 
@@ -73,6 +78,11 @@ def spec_for(name: str) -> ScorerSpec:
 def score_with(name: str, output: Output, expectation: Mapping[str, Any]) -> float:
     """Run a scorer, refusing rather than approximating an unbuilt one."""
     spec = spec_for(name)
+    if spec.deferred:
+        raise ValueError(
+            f"scorer {name!r} cannot score inline: {llm_judge.deferred_reason()}. "
+            "The runner leaves its rows unscored rather than calling this."
+        )
     if spec.score is None:
         raise ValueError(
             f"scorer {name!r} is declared but not implemented yet ({spec.summary}). "

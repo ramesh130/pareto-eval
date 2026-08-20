@@ -65,7 +65,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 268 passing (M1 done, M2 in progress)
+uv run pytest       # 294 passing (M1 done, M2 in progress)
 uv run ruff check .
 ```
 
@@ -133,6 +133,18 @@ for pluggability.
   `cohens_kappa()` still defaults to unweighted, which is correct for nominal
   pass/fail; the demand sits at the calibration layer where the scale becomes
   an assumption.
+- **`llm_judge` is deferred: it cannot score inline.** A run whose suite
+  uses it persists rows with `score=None`, writes no points.json, and reports
+  `awaiting_judgement`. `pareto-eval judge <run dir>` fills the scores into a
+  separate `judgements.jsonl`; the raw rows on disk are never rewritten.
+- **The judge's cost is the instrument's, not the variant's.** It is recorded
+  on the judgement and in `meta["judge_cost_usd"]`, and deliberately never
+  added to the row's `cost_usd` -- charging a variant for the thing measuring
+  it is the same error as charging it for the warm-up call.
+- **`aggregate()` refuses judge-scored rows without a passing calibration**,
+  and refuses `score=None` rows outright. An unscored row is not a zero: it
+  means nobody has looked yet. This is what makes the kappa gate load-bearing
+  rather than advisory.
 - **Scorers take an `Output`, not a string.** `types.Output` carries text and
   tool calls, and is deliberately not the provider's `Completion` -- scorers
   must not depend on the provider layer, and `Output` is the serialisable

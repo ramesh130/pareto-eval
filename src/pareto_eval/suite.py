@@ -86,7 +86,10 @@ class Suite:
         return f"{self.name}@{self.version}:{self.content_hash[:8]}"
 
     def unimplemented_scorers(self) -> list[str]:
-        """Scorers this suite names that cannot run yet.
+        """Scorers this suite names that are not built at all.
+
+        Deferred scorers do not count: they are built, they simply run in a
+        second pass rather than inline.
 
         The runner refuses rather than skipping the tasks: an operating point
         aggregated over a subset of the suite is not comparable to one

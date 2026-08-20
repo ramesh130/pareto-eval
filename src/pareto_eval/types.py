@@ -82,7 +82,9 @@ class RunResult:
     variant_id: str
     task_id: str
     output: str
-    score: float           # 0.0 - 1.0, from a scorer
+    # None means not scored yet: a deferred scorer (llm_judge) owns this row and
+    # `pareto-eval judge` fills it in. Aggregation refuses until it does.
+    score: float | None    # 0.0 - 1.0, from a scorer
     cost_usd: float
     latency_ms: float
     tokens_in: int = 0
