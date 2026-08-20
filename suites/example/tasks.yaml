@@ -33,6 +33,23 @@ variants:
     prompt: prompts/terse.md
     effort: low
 
+# Tools are suite-level: every task sees the same set. A task expecting a tool
+# that is not declared here is rejected at load, since the model would never be
+# told the tool exists and the task could only ever score 0.
+tools:
+  - name: get_forecast
+    description: Return the weather forecast for a location and date.
+    input_schema:
+      type: object
+      properties:
+        location:
+          type: string
+          description: City name, e.g. "Sydney".
+        when:
+          type: string
+          description: A date or relative day such as "tomorrow".
+      required: [location]
+
 tasks:
   - id: extract-invoice-total
     input: |

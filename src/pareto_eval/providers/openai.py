@@ -25,8 +25,10 @@ provider invent one.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
+from ..types import ToolCall
 from .base import Completion, ProviderError, Request, measured
 
 # Models accepting a `reasoning` parameter, checked against the pricing and
@@ -101,6 +103,17 @@ def build_params(request: Request) -> dict[str, Any]:
     if reasoning is not None:
         params["reasoning"] = reasoning
 
+    if request.tools:
+        params["tools"] = [
+            {
+                "type": "function",
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": dict(tool.input_schema),
+            }
+            for tool in request.tools
+        ]
+
     return params
 
 
@@ -140,6 +153,27 @@ def _reasoning_param(request: Request) -> dict[str, str] | None:
     return {"effort": request.effort}
 
 
+def _tool_calls(response: Any) -> tuple[ToolCall, ...]:
+    """Arguments arrive as a JSON string here, unlike Anthropic's dict.
+
+    Malformed JSON is recorded as an empty argument set rather than crashing
+    the run: the model did call the tool, and a scorer comparing arguments will
+    fail it on the merits.
+    """
+    calls = []
+    for item in getattr(response, "output", None) or []:
+        if getattr(item, "type", None) != "function_call":
+            continue
+        try:
+            arguments = json.loads(item.arguments or "{}")
+        except (TypeError, ValueError):
+            arguments = {}
+        if not isinstance(arguments, dict):
+            arguments = {}
+        calls.append(ToolCall(name=item.name, arguments=arguments))
+    return tuple(calls)
+
+
 def _to_completion(response: Any, request: Request, latency_ms: float) -> Completion:
     usage = response.usage
     input_details = getattr(usage, "input_tokens_details", None)
@@ -170,6 +204,7 @@ def _to_completion(response: Any, request: Request, latency_ms: float) -> Comple
         cache_read_tokens=getattr(input_details, "cached_tokens", None) or 0,
         cache_write_tokens=getattr(input_details, "cache_write_tokens", None) or 0,
         stop_reason=stop_reason,
+        tool_calls=_tool_calls(response),
         meta=meta,
     )
 

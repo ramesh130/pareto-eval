@@ -32,6 +32,7 @@ from typing import Any
 import yaml
 
 from .scorers import spec_for
+from .types import ToolSpec
 
 # The effort levels the API accepts. Listed here rather than passed through so
 # a typo fails at load instead of as a 400 mid-run.
@@ -77,6 +78,7 @@ class Suite:
     content_hash: str
     variants: tuple[Variant, ...]
     tasks: tuple[Task, ...]
+    tools: tuple[ToolSpec, ...] = ()
 
     @property
     def fingerprint(self) -> str:
@@ -112,7 +114,9 @@ def load_suite(path: str | Path) -> Suite:
     version = _require_version(raw, tasks_file)
     defaults = _parse_defaults(raw.get("defaults"), tasks_file)
     variants = _parse_variants(raw.get("variants"), defaults, suite_dir, tasks_file)
+    tools = _parse_tools(raw.get("tools"), tasks_file)
     tasks = _parse_tasks(raw.get("tasks"), tasks_file)
+    _reject_undeclared_tools(tasks, tools, tasks_file)
 
     return Suite(
         name=name,
@@ -121,6 +125,7 @@ def load_suite(path: str | Path) -> Suite:
         content_hash=_content_hash(raw_bytes, variants),
         variants=variants,
         tasks=tasks,
+        tools=tools,
     )
 
 
@@ -150,6 +155,52 @@ def _content_hash(raw_bytes: bytes, variants: Sequence[Variant]) -> str:
         digest.update(b"\0")
         digest.update(variant.prompt.encode("utf-8"))
     return digest.hexdigest()
+
+
+def _parse_tools(raw: Any, origin: Path) -> tuple[ToolSpec, ...]:
+    """Tools are suite-level: every task sees the same set.
+
+    Varying them per task would make two tasks incomparable for reasons the
+    task text does not show.
+    """
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not raw:
+        raise ValueError(f"{origin}: 'tools' must be a non-empty list when present")
+
+    tools: list[ToolSpec] = []
+    for index, entry in enumerate(raw):
+        if not isinstance(entry, dict):
+            raise ValueError(
+                f"{origin}: tool {index} must be a mapping, got {type(entry).__name__}"
+            )
+        name = _require_str(entry, "name", origin, context=f"tool {index}")
+        description = _require_str(entry, "description", origin, context=f"tool {name!r}")
+        schema = entry.get("input_schema")
+        if not isinstance(schema, dict) or not schema:
+            raise ValueError(
+                f"{origin}: tool {name!r} needs a non-empty 'input_schema'; without one "
+                "the model has nothing to fill in."
+            )
+        tools.append(ToolSpec(name=name, description=description, input_schema=schema))
+
+    _reject_duplicates([t.name for t in tools], "tool", origin)
+    return tuple(tools)
+
+
+def _reject_undeclared_tools(
+    tasks: Sequence[Task], tools: Sequence[ToolSpec], origin: Path
+) -> None:
+    """A task expecting a tool the suite never offers can never pass."""
+    declared = {t.name for t in tools}
+    for task in tasks:
+        wanted = task.expectation.get("expected_tool")
+        if task.scorer == "tool_call" and wanted not in declared:
+            raise ValueError(
+                f"{origin}: task {task.id!r} expects tool {wanted!r}, which the suite does "
+                f"not declare. Declared tools: {sorted(declared)}. The model is never told "
+                "that tool exists, so the task could only ever score 0."
+            )
 
 
 def _parse_defaults(raw: Any, origin: Path) -> dict[str, Any]:

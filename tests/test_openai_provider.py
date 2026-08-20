@@ -186,3 +186,48 @@ def test_api_failures_become_specific_provider_errors(status, expected):
 def test_importing_the_harness_does_not_import_the_openai_sdk():
     code = "import sys, pareto_eval, pareto_eval.cli; assert 'openai' not in sys.modules"
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
+
+
+# --- tools -------------------------------------------------------------------
+
+
+def test_declared_tools_are_sent_in_the_responses_shape():
+    from pareto_eval.types import ToolSpec
+
+    schema = {"type": "object", "properties": {"location": {"type": "string"}}}
+    params = build_params(
+        Request(
+            model=REASONING_MODEL, system="s", user="u", max_tokens=64,
+            tools=(ToolSpec("get_forecast", "d", schema),),
+        )
+    )
+    assert params["tools"] == [
+        {"type": "function", "name": "get_forecast", "description": "d", "parameters": schema}
+    ]
+
+
+class FunctionCall:
+    type = "function_call"
+
+    def __init__(self, name, arguments):
+        self.name = name
+        self.arguments = arguments
+
+
+def test_function_call_arguments_are_parsed_from_json():
+    """Unlike Anthropic, which hands back a dict."""
+    response = Response()
+    response.output = [FunctionCall("get_forecast", '{"location": "Sydney"}')]
+    calls = OpenAIProvider(client=StubClient(response)).complete(req()).tool_calls
+    assert [(c.name, dict(c.arguments)) for c in calls] == [
+        ("get_forecast", {"location": "Sydney"})
+    ]
+
+
+def test_malformed_tool_arguments_do_not_crash_the_run():
+    """The model did call the tool. A scorer comparing arguments fails it on
+    the merits rather than the run dying on a JSON error."""
+    response = Response()
+    response.output = [FunctionCall("get_forecast", "{not json")]
+    calls = OpenAIProvider(client=StubClient(response)).complete(req()).tool_calls
+    assert [(c.name, dict(c.arguments)) for c in calls] == [("get_forecast", {})]

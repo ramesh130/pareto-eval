@@ -35,6 +35,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from ..types import ToolCall
 from .base import Completion, ProviderError, Request, measured
 
 # Model capability facts, checked against the API docs on 2026-08-19.
@@ -134,6 +135,16 @@ def build_params(request: Request) -> dict[str, Any]:
     if thinking is not None:
         params["thinking"] = thinking
 
+    if request.tools:
+        params["tools"] = [
+            {
+                "name": tool.name,
+                "description": tool.description,
+                "input_schema": dict(tool.input_schema),
+            }
+            for tool in request.tools
+        ]
+
     return params
 
 
@@ -204,6 +215,12 @@ def _to_completion(response: Any, request: Request, latency_ms: float) -> Comple
         block.text for block in response.content if getattr(block, "type", None) == "text"
     )
 
+    tool_calls = tuple(
+        ToolCall(name=block.name, arguments=dict(block.input or {}))
+        for block in response.content
+        if getattr(block, "type", None) == "tool_use"
+    )
+
     usage = response.usage
     served_by = getattr(response, "model", None) or request.model
 
@@ -229,6 +246,7 @@ def _to_completion(response: Any, request: Request, latency_ms: float) -> Comple
         cache_read_tokens=getattr(usage, "cache_read_input_tokens", None) or 0,
         cache_write_tokens=getattr(usage, "cache_creation_input_tokens", None) or 0,
         stop_reason=getattr(response, "stop_reason", None),
+        tool_calls=tool_calls,
         meta=meta,
     )
 

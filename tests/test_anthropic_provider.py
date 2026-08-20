@@ -231,3 +231,38 @@ def test_importing_the_harness_does_not_import_the_sdk():
     intends to make a call."""
     code = "import sys, pareto_eval, pareto_eval.cli; assert 'anthropic' not in sys.modules"
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
+
+
+# --- tools -------------------------------------------------------------------
+
+
+def test_declared_tools_are_sent_in_the_anthropic_shape():
+    from pareto_eval.types import ToolSpec
+
+    schema = {"type": "object", "properties": {"location": {"type": "string"}}}
+    params = build_params(
+        Request(
+            model="claude-sonnet-5", system="s", user="u", max_tokens=64,
+            tools=(ToolSpec("get_forecast", "d", schema),),
+        )
+    )
+    assert params["tools"] == [
+        {"name": "get_forecast", "description": "d", "input_schema": schema}
+    ]
+
+
+def test_no_tools_means_no_tools_key():
+    assert "tools" not in build_params(req())
+
+
+def test_tool_use_blocks_become_tool_calls():
+    class ToolBlock:
+        type = "tool_use"
+        name = "get_forecast"
+        input = {"location": "Sydney"}
+
+    client = StubClient(Response(blocks=[Block("text", ""), ToolBlock()]))
+    calls = AnthropicProvider(client=client).complete(req()).tool_calls
+    assert [(c.name, dict(c.arguments)) for c in calls] == [
+        ("get_forecast", {"location": "Sydney"})
+    ]

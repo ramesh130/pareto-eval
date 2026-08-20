@@ -2,8 +2,13 @@ import pytest
 import yaml
 
 from pareto_eval.scorers import score_with, spec_for
-from pareto_eval.scorers.exact_match import score
+from pareto_eval.scorers.exact_match import score as _score
 from pareto_eval.suite import load_suite
+from pareto_eval.types import Output
+
+
+def score(text, expectation):
+    return _score(Output(text=text), expectation)
 
 
 def test_an_exact_answer_scores_one():
@@ -50,7 +55,7 @@ def test_an_unquoted_numeric_expectation_is_rejected():
 
 def test_an_unimplemented_scorer_refuses_rather_than_returning_zero(tmp_path):
     with pytest.raises(ValueError, match="declared but not implemented yet"):
-        score_with("llm_judge", "anything", {"rubric": "..."})
+        score_with("llm_judge", Output(text="anything"), {"rubric": "..."})
 
 
 def test_a_bad_normalisation_step_fails_when_the_suite_loads(tmp_path):

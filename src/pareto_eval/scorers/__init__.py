@@ -16,9 +16,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from . import exact_match
+from ..types import Output
+from . import exact_match, tool_call
 
-Scorer = Callable[[str, Mapping[str, Any]], float]
+Scorer = Callable[[Output, Mapping[str, Any]], float]
 Validator = Callable[[Mapping[str, Any]], None]
 
 
@@ -44,8 +45,10 @@ SCORERS: dict[str, ScorerSpec] = {
     "tool_call": ScorerSpec(
         name="tool_call",
         required_fields=("expected_tool",),
-        implemented=False,
-        summary="Correct tool, correct arguments. (M2)",
+        implemented=True,
+        summary="Correct tool, correct arguments; binary, any matching call counts.",
+        score=tool_call.score,
+        validate=tool_call.validate,
     ),
     "llm_judge": ScorerSpec(
         name="llm_judge",
@@ -67,7 +70,7 @@ def spec_for(name: str) -> ScorerSpec:
         raise ValueError(f"unknown scorer {name!r}; known scorers: {known_scorers()}") from exc
 
 
-def score_with(name: str, output: str, expectation: Mapping[str, Any]) -> float:
+def score_with(name: str, output: Output, expectation: Mapping[str, Any]) -> float:
     """Run a scorer, refusing rather than approximating an unbuilt one."""
     spec = spec_for(name)
     if spec.score is None:

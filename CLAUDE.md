@@ -65,7 +65,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 232 passing (M1 done, M2 started)
+uv run pytest       # 268 passing (M1 done, M2 in progress)
 uv run ruff check .
 ```
 
@@ -126,6 +126,18 @@ for pluggability.
 - **No test may construct a live `AnthropicProvider`.** On a machine with
   credentials resolved it would make a real billed call. Provider tests inject
   a stub client; the CLI's live path is not covered end to end on purpose.
+- **`calibrate()` and `human_baseline()` require an explicit `weights=`.**
+  There is no default because ordinal distance is a judgement about the rubric,
+  not a technical detail, and it moves the answer: the same real 3-rater data
+  gives a baseline of 0.410 unweighted, 0.477 linear, 0.523 quadratic.
+  `cohens_kappa()` still defaults to unweighted, which is correct for nominal
+  pass/fail; the demand sits at the calibration layer where the scale becomes
+  an assumption.
+- **Scorers take an `Output`, not a string.** `types.Output` carries text and
+  tool calls, and is deliberately not the provider's `Completion` -- scorers
+  must not depend on the provider layer, and `Output` is the serialisable
+  subset that can be rebuilt from a persisted row, so re-scoring without
+  re-running stays possible.
 - **Weighted kappa needs an explicit `categories` order.** Label strings
   carry no order and `sorted()` would rank "high" below "low", so weighting
   without it raises. Note the non-obvious property pinned in the tests: with

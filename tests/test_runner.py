@@ -11,6 +11,7 @@ from pareto_eval.providers.base import ProviderError, Request
 from pareto_eval.providers.fake import FakeProvider, FakeReply
 from pareto_eval.runner import RunAborted, read_results, run_suite
 from pareto_eval.suite import load_suite
+from pareto_eval.types import ToolCall
 
 ANSWERS = {"2+2?": "4", "capital of Australia?": "Canberra"}
 
@@ -371,3 +372,79 @@ def test_a_warm_up_failure_aborts_before_any_task_is_paid_for(tmp_path):
     with pytest.raises(RunAborted, match="__warmup__"):
         run_suite(suite, provider, out_dir=tmp_path / "runs")
     assert len(provider.requests) == 1
+
+
+# --- tool calls end to end ---------------------------------------------------
+
+
+def tool_suite(tmp_path):
+    (tmp_path / "prompts").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "prompts" / "p.md").write_text("be terse", encoding="utf-8")
+    (tmp_path / "tasks.yaml").write_text(
+        yaml.safe_dump({
+            "suite": "t",
+            "version": 1,
+            "defaults": {"max_tokens": 64},
+            "variants": [{"id": "v", "model": "claude-sonnet-5", "prompt": "prompts/p.md"}],
+            "tools": [{"name": "get_forecast", "description": "d",
+                       "input_schema": {"type": "object",
+                                        "properties": {"location": {"type": "string"}}}}],
+            "tasks": [{"id": "weather", "input": "weather in Sydney?",
+                       "scorer": "tool_call", "expected_tool": "get_forecast",
+                       "expected_args": {"location": "Sydney"}}],
+        }),
+        encoding="utf-8",
+    )
+    return load_suite(tmp_path)
+
+
+def test_a_correct_tool_call_scores_one_end_to_end(tmp_path):
+    suite = tool_suite(tmp_path / "s")
+    provider = FakeProvider(
+        lambda r: FakeReply(text="", tool_calls=(ToolCall("get_forecast", {"location": "Sydney"}),))
+    )
+    run = run_suite(suite, provider, out_dir=tmp_path / "runs")
+    assert run.points[0].values["quality"] == 1.0
+
+
+def test_the_wrong_tool_scores_zero_end_to_end(tmp_path):
+    suite = tool_suite(tmp_path / "s")
+    provider = FakeProvider(
+        lambda r: FakeReply(text="", tool_calls=(ToolCall("search", {"q": "Sydney"}),))
+    )
+    run = run_suite(suite, provider, out_dir=tmp_path / "runs")
+    assert run.points[0].values["quality"] == 0.0
+
+
+def test_the_calls_the_model_made_are_persisted_on_the_row(tmp_path):
+    """Wrong tool and wrong arguments both score 0. Only the row shows which."""
+    suite = tool_suite(tmp_path / "s")
+    provider = FakeProvider(
+        lambda r: FakeReply(text="", tool_calls=(ToolCall("get_forecast", {"location": "Perth"}),))
+    )
+    run = run_suite(suite, provider, out_dir=tmp_path / "runs")
+
+    rows = [r for r in read_results(run.directory) if r.task_id != "__warmup__"]
+    assert rows[0].meta["tool_calls"] == [
+        {"name": "get_forecast", "arguments": {"location": "Perth"}}
+    ]
+
+
+def test_the_suites_tools_are_offered_to_the_model(tmp_path):
+    suite = tool_suite(tmp_path / "s")
+    provider = FakeProvider(lambda r: FakeReply(text=""))
+    run_suite(suite, provider, out_dir=tmp_path / "runs")
+
+    task_call = task_requests(provider)[0]
+    assert [t.name for t in task_call.tools] == ["get_forecast"]
+
+
+def test_the_warm_up_is_not_offered_tools(tmp_path):
+    """It is a connection probe. A tool call there would cost and time
+    something that is not part of the suite."""
+    suite = tool_suite(tmp_path / "s")
+    provider = FakeProvider(lambda r: FakeReply(text=""))
+    run_suite(suite, provider, out_dir=tmp_path / "runs")
+
+    assert provider.requests[0].user == "ping"
+    assert provider.requests[0].tools == ()

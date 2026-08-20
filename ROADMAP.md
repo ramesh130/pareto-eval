@@ -55,13 +55,20 @@ touch the network or need the SDK installed.
 
 Design recorded in `docs/related-work.md`; see CLAUDE.md non-negotiable #3.
 
-- [ ] `scorers/tool_call.py` — correct tool, correct arguments
+- [x] `scorers/tool_call.py` — correct tool, correct arguments. Binary: wrong
+      tool and right-tool-wrong-arguments are different failures, so folding
+      them into partial credit would be the very collapse this project exists
+      to avoid. The calls the model actually made are persisted on the row, so
+      the distinction survives. Suites declare `tools:` at suite level, and a
+      task expecting an undeclared tool is rejected at load
 - [ ] `scorers/llm_judge.py` — rubric-driven, returns a label not a vibe
-- [ ] `labels/` — hand-label ~50 outputs **with at least 3 raters**. Tedious,
-      and the entire credibility of the judge rests on it. Three is not a
-      preference: `sigma_human` is the spread of the pairwise human-human
-      kappas and is what the z-score divides by, so at 2 raters there is one
-      pair, sigma is 0, and the statistic does not exist
+- [ ] `labels/` — hand-label **with at least 3 raters**. Tedious, and the
+      entire credibility of the judge rests on it. Three is not a preference:
+      `sigma_human` is the spread of the pairwise human-human kappas and is
+      what the z-score divides by, so at 2 raters there is one pair, sigma is
+      0, and the statistic does not exist. **How many items is now an open
+      question, not ~50** — see "Parked", where the measurement says 50 leaves
+      the noise three times wider than the decision band
 - [ ] Weighted kappa in `kappa.py` — the judge scale is ordered (0, 0.5, 1.0)
       and unweighted kappa treats "off by one" as identically wrong to "off by
       two". Prerequisite for reproducing anyone's published baseline, since a
@@ -133,6 +140,45 @@ trade rather than merged as a win.
 
 Known, measured, and deliberately not yet fixed -- these want a better answer
 than the obvious one.
+
+### The relative gate may need far more labels than planned
+
+M2 planned "~50 outputs, 3 raters". Measured against the 200 real 3-rater
+items NVIDIA released, that is not enough for the gate to mean anything.
+
+Resampling one real rater pair, the 90% range of a single pairwise kappa:
+
+| items | 90% range | width |
+|---|---|---|
+| 25 | 0.236 – 0.678 | 0.442 |
+| 50 | 0.298 – 0.610 | **0.311** |
+| 100 | 0.346 – 0.567 | 0.221 |
+| 200 | 0.379 – 0.534 | 0.155 |
+
+Clean 1/sqrt(n): the estimate is unbiased at every size, the spread is not.
+On the same data the human-like band is mu +/- sigma = 0.410 +/- 0.044, so the
+band is **0.089 wide** while the measurement noise at n=50 is **0.311** --
+three and a half times wider than the decision it is supposed to inform. Which
+of the three verdicts you get would be close to a coin toss.
+
+It is also circular at small n: part of the observed spread between rater pairs
+IS sampling noise, which inflates sigma, which widens the band, which makes the
+gate look more permissive than it is.
+
+Extrapolating the 1/sqrt(n) fit, noise falls to the band width at roughly
+**600 items x 3 raters = 1,800 judgements**. That is a different order of
+effort from what M2 assumed, and it needs deciding before labelling starts
+rather than after:
+
+- Label ~600 items and keep the relative gate
+- Keep ~50 and accept the degraded absolute floor as the real gate, which at
+  least states plainly that it is a convention
+- Something in between with the verdict reported alongside its uncertainty
+
+Note this is about ITEM count. Rater count is a separate axis: three raters
+give three pairwise kappas however many items each covers, so sigma always
+rests on three numbers. More items sharpen each kappa without making sigma
+less fragile.
 
 ### Execution order biases the latency axis
 

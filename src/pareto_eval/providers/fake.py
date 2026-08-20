@@ -20,6 +20,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..types import ToolCall
 from .base import Completion, ProviderError, Request, measured
 
 DRY_RUN_TEXT = "[dry-run: no model was called]"
@@ -35,6 +36,7 @@ class FakeReply:
     latency_ms: float | None = None
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+    tool_calls: tuple[ToolCall, ...] = ()
     error: str | None = None
     meta: Mapping[str, Any] = field(default_factory=dict)
 
@@ -84,6 +86,7 @@ class FakeProvider:
             cache_read_tokens=reply.cache_read_tokens,
             cache_write_tokens=reply.cache_write_tokens,
             stop_reason="end_turn",
+            tool_calls=reply.tool_calls,
             meta={**reply.meta, "fake": True},
         )
 

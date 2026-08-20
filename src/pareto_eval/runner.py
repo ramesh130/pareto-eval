@@ -38,7 +38,7 @@ from .pricing import PriceTable, default_price_tables, provider_for_model
 from .providers.base import Provider, ProviderError, Request
 from .scorers import score_with
 from .suite import Suite, Variant
-from .types import OperatingPoint, RunResult
+from .types import OperatingPoint, Output, RunResult
 from .version import __version__
 
 # One discarded call per provider before measurement begins. The first call
@@ -134,6 +134,8 @@ def run_suite(
             max_tokens=min(variant.max_tokens, WARMUP_MAX_TOKENS),
             effort=variant.effort,
             thinking=variant.thinking,
+            # No tools: this is a connection probe, and offering tools invites
+            # a tool call whose latency and cost are not the suite's.
         )
         try:
             completion = routes[variant.id].complete(request)
@@ -174,6 +176,7 @@ def run_suite(
                 max_tokens=variant.max_tokens,
                 effort=variant.effort,
                 thinking=variant.thinking,
+                tools=suite.tools,
             )
             try:
                 completion = routes[variant.id].complete(request)
@@ -183,11 +186,12 @@ def run_suite(
                 )
 
             price = rates[variant.model]
+            scored = Output(text=completion.text, tool_calls=completion.tool_calls)
             result = RunResult(
                 variant_id=variant.id,
                 task_id=task.id,
                 output=completion.text,
-                score=score_with(task.scorer, completion.text, task.expectation),
+                score=score_with(task.scorer, scored, task.expectation),
                 cost_usd=price.cost_usd(
                     tokens_in=completion.tokens_in,
                     tokens_out=completion.tokens_out,
@@ -205,6 +209,13 @@ def run_suite(
                     "thinking": variant.thinking,
                     "max_tokens": variant.max_tokens,
                     "stop_reason": completion.stop_reason,
+                    # Persisted so a failed tool_call task stays diagnosable --
+                    # wrong tool and wrong arguments both score 0, and only the
+                    # row shows which happened.
+                    "tool_calls": [
+                        {"name": c.name, "arguments": dict(c.arguments)}
+                        for c in completion.tool_calls
+                    ],
                     "cache_read_tokens": completion.cache_read_tokens,
                     "cache_write_tokens": completion.cache_write_tokens,
                     "price_effective_from": _isoformat(price.effective_from),

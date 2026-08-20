@@ -15,6 +15,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ..types import Output
+
 _WHITESPACE = re.compile(r"\s+")
 
 NORMALISERS = {
@@ -50,11 +52,11 @@ def normalize(text: str, steps: Sequence[str] = DEFAULT_NORMALIZE) -> str:
     return text
 
 
-def score(output: str, expectation: Mapping[str, Any]) -> float:
+def score(output: Output, expectation: Mapping[str, Any]) -> float:
     """1.0 on an exact match after normalisation, 0.0 otherwise.
 
     Binary by design. A partial-credit exact match is a different scorer with
     a different name, not a softened version of this one.
     """
     steps = tuple(expectation.get("normalize", DEFAULT_NORMALIZE))
-    return float(normalize(output, steps) == normalize(expectation["expected"], steps))
+    return float(normalize(output.text, steps) == normalize(expectation["expected"], steps))

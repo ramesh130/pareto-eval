@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from time import perf_counter
 from typing import Any, Protocol, runtime_checkable
 
+from ..types import ToolCall, ToolSpec
+
 
 @dataclass(frozen=True)
 class Request:
@@ -40,6 +42,7 @@ class Request:
     max_tokens: int
     effort: str | None = None
     thinking: bool = False
+    tools: tuple[ToolSpec, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,7 @@ class Completion:
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     stop_reason: str | None = None
+    tool_calls: tuple[ToolCall, ...] = ()
     meta: Mapping[str, Any] = field(default_factory=dict)
 
 

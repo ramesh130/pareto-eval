@@ -7,6 +7,7 @@ coordinate that can be compared against every other variant's point.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -42,6 +43,36 @@ COST_USD = Axis("cost_usd", Direction.MINIMIZE)
 LATENCY_P95_MS = Axis("latency_p95_ms", Direction.MINIMIZE)
 
 DEFAULT_AXES: tuple[Axis, ...] = (QUALITY, COST_USD, LATENCY_P95_MS)
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """A tool the model may call. Translated per provider at the seam."""
+
+    name: str
+    description: str
+    input_schema: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """A call the model actually made."""
+
+    name: str
+    arguments: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Output:
+    """What a scorer sees.
+
+    Deliberately not the provider's `Completion`: scorers must not depend on
+    the provider layer, and this is the serialisable subset that can be rebuilt
+    from a persisted row, so re-scoring without re-running stays possible.
+    """
+
+    text: str = ""
+    tool_calls: tuple[ToolCall, ...] = ()
 
 
 @dataclass
