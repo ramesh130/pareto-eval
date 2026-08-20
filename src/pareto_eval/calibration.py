@@ -42,11 +42,14 @@ See CLAUDE.md non-negotiable #3 and docs/related-work.md.
 
 from __future__ import annotations
 
+import json
 import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from itertools import combinations
+from pathlib import Path
+from typing import Any
 
 from .kappa import cohens_kappa
 
@@ -284,4 +287,93 @@ def _degraded(
         baseline=baseline,
         z=None,
         per_human_kappa=per_human,
+    )
+
+
+# --- persistence -------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CalibrationRecord:
+    """A calibration, plus what it was measured on.
+
+    The bindings are the point. A verdict says "this judge, on this rubric,
+    against these raters". Storing the judge model and the label set it came
+    from is what stops it being reused to license a judge on work it was never
+    measured against.
+    """
+
+    result: CalibrationResult
+    judge_model: str
+    labelset: str
+    labelset_hash: str
+    weights: str | None
+    judge_spend_usd: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        r = self.result
+        return {
+            "verdict": r.verdict.value,
+            "may_report_quality": r.may_report_quality,
+            "degraded": r.degraded,
+            "reason": r.reason,
+            "judge_kappa": r.judge_kappa,
+            "z": r.z,
+            "n_items": r.n_items,
+            "per_human_kappa": dict(r.per_human_kappa or {}),
+            "baseline": (
+                None
+                if r.baseline is None
+                else {
+                    "mean": r.baseline.mean,
+                    "stdev": r.baseline.stdev,
+                    "n_raters": r.baseline.n_raters,
+                    "n_pairs": r.baseline.n_pairs,
+                    "pairwise": dict(r.baseline.pairwise),
+                }
+            ),
+            "judge_model": self.judge_model,
+            "labelset": self.labelset,
+            "labelset_hash": self.labelset_hash,
+            "weights": self.weights,
+            "judge_spend_usd": self.judge_spend_usd,
+        }
+
+
+def save_calibration(record: CalibrationRecord, path: str | Path) -> None:
+    Path(path).write_text(
+        json.dumps(record.to_dict(), indent=2, ensure_ascii=False) + "\n", "utf-8"
+    )
+
+
+def load_calibration(path: str | Path) -> CalibrationRecord:
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    base = raw.get("baseline")
+    result = CalibrationResult(
+        verdict=Verdict(raw["verdict"]),
+        judge_kappa=raw["judge_kappa"],
+        n_items=raw["n_items"],
+        degraded=raw["degraded"],
+        reason=raw["reason"],
+        baseline=(
+            None
+            if base is None
+            else HumanBaseline(
+                mean=base["mean"],
+                stdev=base["stdev"],
+                n_raters=base["n_raters"],
+                n_pairs=base["n_pairs"],
+                pairwise=base["pairwise"],
+            )
+        ),
+        z=raw.get("z"),
+        per_human_kappa=raw.get("per_human_kappa", {}),
+    )
+    return CalibrationRecord(
+        result=result,
+        judge_model=raw["judge_model"],
+        labelset=raw["labelset"],
+        labelset_hash=raw["labelset_hash"],
+        weights=raw.get("weights"),
+        judge_spend_usd=raw.get("judge_spend_usd", 0.0),
     )

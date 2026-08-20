@@ -29,6 +29,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from .labelset import LabelSet
 from .pricing import PriceTable, default_price_tables, provider_for_model
 from .providers.base import Provider, ProviderError, Request
 from .scorers.llm_judge import JudgeError, build_prompt, parse_label, score_for
@@ -234,3 +235,91 @@ def _append(path: Path, judgement: Judgement) -> None:
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(asdict(judgement), ensure_ascii=False) + "\n")
         handle.flush()
+
+
+# --- judging a label set, for calibration ------------------------------------
+
+
+@dataclass(frozen=True)
+class LabelSetJudgement:
+    """The judge's labels over a label set, aligned with the humans'."""
+
+    judge_labels: tuple[str, ...]
+    ratings: Mapping[str, list[str]]
+    spend_usd: float
+    n_items: int
+    n_unparseable: int
+    n_failed: int
+
+
+def judge_labelset(
+    labelset: LabelSet,
+    provider: Provider,
+    *,
+    judge_model: str,
+    price_tables: Mapping[str, PriceTable] | None = None,
+    run_date: date | None = None,
+) -> LabelSetJudgement:
+    """Grade every item in a label set, then align with the human labels.
+
+    Items the judge could not produce a label for are dropped from BOTH sides:
+    a judge label and a human label have to describe the same item or the
+    kappas are meaningless. How many were dropped is reported rather than
+    absorbed, since a judge that often refuses to comply is itself a finding.
+    """
+    tables = price_tables if price_tables is not None else default_price_tables()
+    price = tables[provider_for_model(judge_model, tables)].price_for(
+        judge_model, run_date or date.today()
+    )
+    expectation = {"rubric": labelset.rubric, "labels": dict(labelset.labels)}
+
+    kept: list[int] = []
+    judge_labels: list[str] = []
+    spend = 0.0
+    unparseable = failed = 0
+
+    for index, item in enumerate(labelset.items):
+        request = Request(
+            model=judge_model,
+            system="You are a strict grader. Reply with one label and nothing else.",
+            user=build_prompt(Output(text=item.output), item.input, expectation),
+            max_tokens=JUDGE_MAX_TOKENS,
+            thinking=False,
+        )
+        try:
+            completion = provider.complete(request)
+        except ProviderError:
+            failed += 1
+            continue
+
+        spend += price.cost_usd(
+            tokens_in=completion.tokens_in,
+            tokens_out=completion.tokens_out,
+            cache_read_tokens=completion.cache_read_tokens,
+            cache_write_tokens=completion.cache_write_tokens,
+        )
+        try:
+            judge_labels.append(parse_label(completion.text, expectation))
+        except JudgeError:
+            unparseable += 1
+            continue
+        kept.append(index)
+
+    if not kept:
+        raise ValueError(
+            f"the judge produced no usable label for any of {len(labelset.items)} items "
+            f"({unparseable} unparseable, {failed} call failures). There is nothing to "
+            "calibrate against."
+        )
+
+    ratings = {
+        rater: [labelset.items[i].labels[rater] for i in kept] for rater in labelset.raters
+    }
+    return LabelSetJudgement(
+        judge_labels=tuple(judge_labels),
+        ratings=ratings,
+        spend_usd=spend,
+        n_items=len(kept),
+        n_unparseable=unparseable,
+        n_failed=failed,
+    )

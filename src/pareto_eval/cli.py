@@ -15,9 +15,11 @@ from datetime import date
 from pathlib import Path
 
 from .aggregate import AGGREGATION, aggregate_all
+from .calibration import CalibrationRecord, calibrate, save_calibration
 from .envfile import DEFAULT_ENV_FILE
 from .envfile import apply as apply_env_file
-from .judge import apply_judgements, judge_run, judge_spend
+from .judge import apply_judgements, judge_labelset, judge_run, judge_spend
+from .labelset import load_labelset
 from .pareto import dominated_by, frontier
 from .pricing import provider_for_model
 from .providers.base import Provider, ProviderError
@@ -37,6 +39,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "judge":
             return _judge(args)
+        if args.command == "calibrate":
+            return _calibrate(args)
         return _run(args)
     except RunAborted as exc:
         print(f"run aborted: {exc}", file=sys.stderr)
@@ -72,6 +76,24 @@ def _build_parser() -> argparse.ArgumentParser:
         type=date.fromisoformat,
         help="price the run as of this date instead of today (YYYY-MM-DD)",
     )
+    cal = sub.add_parser(
+        "calibrate",
+        help="measure a judge against human labels and decide whether it may report quality",
+    )
+    cal.add_argument("labelset", help="a label set: items with an output and human labels")
+    cal.add_argument("--judge-model", required=True, help="the model being calibrated")
+    cal.add_argument(
+        "--weights",
+        required=True,
+        choices=["none", "linear", "quadratic"],
+        help=(
+            "ordinal distance for the label scale. Required: it is a judgement about "
+            "your rubric, not a default, and it moves the answer."
+        ),
+    )
+    cal.add_argument("--out", default="calibration.json", help="where to write the record")
+    cal.add_argument("--env-file", default=DEFAULT_ENV_FILE, help="see `run --env-file`")
+
     judge = sub.add_parser(
         "judge",
         help="score a run's deferred (llm_judge) rows in a second, separately-billed pass",
@@ -127,6 +149,63 @@ def _run(args: argparse.Namespace) -> int:
     )
     _print_run(run)
     return 0
+
+
+def _calibrate(args: argparse.Namespace) -> int:
+    labelset = load_labelset(args.labelset)
+
+    loaded = apply_env_file(args.env_file)
+    if loaded is not None:
+        for line in loaded.describe():
+            print(line)
+        print(flush=True)
+
+    graded = judge_labelset(
+        labelset, _provider_for_model(args.judge_model), judge_model=args.judge_model
+    )
+    weights = None if args.weights == "none" else args.weights
+    result = calibrate(
+        list(graded.judge_labels),
+        graded.ratings,
+        weights=weights,
+        categories=labelset.scale,
+    )
+    record = CalibrationRecord(
+        result=result,
+        judge_model=args.judge_model,
+        labelset=labelset.name,
+        labelset_hash=labelset.content_hash,
+        weights=weights,
+        judge_spend_usd=graded.spend_usd,
+    )
+    save_calibration(record, args.out)
+
+    print(f"labelset  {labelset.fingerprint}   {graded.n_items} item(s), "
+          f"{len(labelset.raters)} rater(s)")
+    print(f"judge     {args.judge_model}   weighting={args.weights}")
+    if graded.n_unparseable or graded.n_failed:
+        print(f"  dropped {graded.n_unparseable} unparseable and {graded.n_failed} failed "
+              "judgement(s); a judge that will not comply is itself a finding")
+    print(f"  judge spend ${graded.spend_usd:.6f}")
+    print()
+
+    if result.baseline is not None:
+        b = result.baseline
+        print(f"human baseline  kappa={b.mean:.3f} +/- {b.stdev:.3f} over {b.n_pairs} pair(s)")
+        for pair, value in sorted(b.pairwise.items()):
+            print(f"    {pair:28} {value:+.3f}")
+    print(f"judge kappa     {result.judge_kappa:.3f}"
+          + (f"   z={result.z:+.2f}" if result.z is not None else ""))
+    for name, value in sorted((result.per_human_kappa or {}).items()):
+        print(f"    vs {name:25} {value:+.3f}")
+    print()
+
+    flag = " [DEGRADED]" if result.degraded else ""
+    print(f"verdict   {result.verdict.value}{flag}")
+    print(f"  {result.reason}")
+    print(f"  quality reportable: {result.may_report_quality}")
+    print(f"  written to {args.out}")
+    return 0 if result.may_report_quality else 1
 
 
 def _judge(args: argparse.Namespace) -> int:

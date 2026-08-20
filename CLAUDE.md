@@ -65,7 +65,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 294 passing (M1 done, M2 in progress)
+uv run pytest       # 308 passing (M1 done, M2 nearly done)
 uv run ruff check .
 ```
 
@@ -133,6 +133,15 @@ for pluggability.
   `cohens_kappa()` still defaults to unweighted, which is correct for nominal
   pass/fail; the demand sits at the calibration layer where the scale becomes
   an assumption.
+- **A calibration is bound to a judge model AND a label set.** Calibrating
+  Haiku on TechQA rubrics licenses nothing for another model or another kind of
+  task. `calibration.json` records both, and a label set's fingerprint hashes
+  its CONTENT, not its file bytes -- byte hashing made reindentation look like
+  a different data set.
+- **Label sets are fetched, never vendored.** NVIDIA's data is CC BY-SA 4.0
+  and this repo is MIT. A label set is an input to a run, not a test fixture,
+  so `scripts/fetch_judges_verdict.py` downloads it into gitignored `labels/`.
+  Tests use inline fixtures and still touch no network.
 - **`llm_judge` is deferred: it cannot score inline.** A run whose suite
   uses it persists rows with `score=None`, writes no points.json, and reports
   `awaiting_judgement`. `pareto-eval judge <run dir>` fills the scores into a

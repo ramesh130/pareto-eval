@@ -67,7 +67,13 @@ Design recorded in `docs/related-work.md`; see CLAUDE.md non-negotiable #3.
       the persisted rows. The judge's cost is the instrument's, recorded in
       `judgements.jsonl` and never charged to a variant's cost axis. The judge
       model is pinned and recorded on every judgement
-- [ ] `labels/` — hand-label **with at least 3 raters**. Tedious, and the
+- [x] `labels/` — a label set is items with an output plus several humans'
+      labels, independent of `runs/`, so a released dataset can stand in for
+      labels nobody has time to produce. `scripts/fetch_judges_verdict.py`
+      converts NVIDIA's 200 TechQA items (3 independent raters, ordinal
+      0/0.5/1). Fetched, not vendored: the data is CC BY-SA 4.0 and this repo
+      is MIT, and a label set is a run input rather than a test fixture
+- [ ] Our own rubrics' labels, **with at least 3 raters**. Tedious, and the
       entire credibility of the judge rests on it. Three is not a preference:
       `sigma_human` is the spread of the pairwise human-human kappas and is
       what the z-score divides by, so at 2 raters there is one pair, sigma is
@@ -80,9 +86,11 @@ Design recorded in `docs/related-work.md`; see CLAUDE.md non-negotiable #3.
       variant mismatch would be our bug reported as a finding
 - [ ] Human-human baseline and z-score classification: below-baseline /
       human-like / super-consistent
-- [ ] `pareto-eval calibrate` — reports the verdict, the baseline it was
-      measured against, and the rater count that produced it. Blocked only
-      on labels existing; the statistics behind it are built and tested
+- [x] `pareto-eval calibrate` — grades a label set with the judge, reports
+      the verdict, the baseline, the per-rater kappas and the rater count, and
+      writes `calibration.json`. The record is bound to the judge model AND the
+      label set, so a calibration cannot be quietly reused to license a judge
+      on work it was never measured against
 - [x] **Gate on the verdict, not on an absolute number.** `aggregate()`
       refuses to build an operating point from judge-scored rows unless a
       calibration permitting it is supplied. Not a warning beside the number —
