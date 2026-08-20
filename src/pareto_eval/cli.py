@@ -29,6 +29,7 @@ from .judge import (
     judge_labelset,
     judge_run,
     judge_spend,
+    position_bias,
     read_judgements,
 )
 from .labelset import load_labelset
@@ -133,6 +134,15 @@ def _build_parser() -> argparse.ArgumentParser:
             f"fallback used only when there are too few raters to measure a "
             f"correlation baseline (default {CORRELATION_THRESHOLD}, Akoglu's 'very "
             "strong' band -- a convention, not a measurement)"
+        ),
+    )
+    cal.add_argument(
+        "--position-bias",
+        action="store_true",
+        help=(
+            "pairwise only: judge every item a second time with the responses "
+            "swapped, and report how often the verdict follows the position rather "
+            "than the response. Doubles the spend."
         ),
     )
     cal.add_argument("--out", default="calibration.json", help="where to write the record")
@@ -286,8 +296,28 @@ def _calibrate(args: argparse.Namespace) -> int:
     save_calibration(record, args.out)
 
     print(f"labelset  {labelset.fingerprint}   {graded.n_items} item(s), "
-          f"{len(labelset.raters)} rater(s)")
+          f"{len(labelset.raters)} rater(s), mode={labelset.mode}")
     print(f"judge     {args.judge_model}   weighting={args.weights}")
+    if args.position_bias:
+        if not labelset.is_pairwise:
+            raise ValueError("--position-bias only means something for a pairwise label set")
+        if not labelset.mirror:
+            raise ValueError(
+                f"label set {labelset.name!r} declares no 'mirror', so there is no saying "
+                "what the judge should answer once the responses swap."
+            )
+        swapped = judge_labelset(
+            labelset,
+            _provider_for_model(args.judge_model),
+            judge_model=args.judge_model,
+            record_path=Path(args.out).with_suffix(".swapped.jsonl"),
+            swap=True,
+        )
+        bias = position_bias(graded, swapped, labelset.mirror)
+        print(f"  position bias: verdict flipped on {bias['flip_rate']:.1%} of "
+              f"{bias['n_compared']} item(s) when the responses swapped")
+        print(f"  (+${swapped.spend_usd:.6f} for the second pass)")
+
     if graded.n_unparseable or graded.n_failed:
         print(f"  dropped {graded.n_unparseable} unparseable and {graded.n_failed} failed "
               "judgement(s); a judge that will not comply is itself a finding")

@@ -97,3 +97,44 @@ exists to raise. Answering it at step one would pre-empt step two.
   worth measuring properly.
 - We now deviate from the published method. That is deliberate and recorded
   here; `docs/related-work.md` carries the measurement that forced it.
+
+
+## 4. Pairwise judging is a separate mode, not a variation of the absolute one
+
+**2026-08-20.**
+
+`llm_judge` scored one output against a rubric. It now also compares two, and
+the two are deliberately separate: separate prompt template, separate label set
+mode, and the mode is part of a label set's content hash.
+
+**Why a mode rather than a flag.** Scoring a single answer against a rubric and
+choosing between two answers are different skills. A judge calibrated at one
+has not been shown to do the other, and a calibration that could be applied
+across them would be exactly the unearned licence that `aggregate()` already
+refuses for a mismatched judge model. Making the mode part of the identity
+makes the confusion impossible rather than merely discouraged.
+
+**Why bother at all.** Three reasons, in increasing order of weight:
+
+- This harness ranks variants against each other, so a comparative judgement is
+  the closer analogue of what it actually does.
+- Self-preference bias only exists when a judge is choosing between candidates.
+  Pairwise is where it can be detected; absolute scoring cannot exercise it.
+- The human data is here. Multi-annotator preference sets run to tens of
+  thousands of items where multi-annotator absolute-rating sets run to
+  hundreds. `nvidia/HelpSteer3` has 38,459 items with exactly three annotators
+  each, on an ordinal scale, CC-BY-4.0.
+
+**Position bias is measured, not averaged away.** Models favour a position as
+well as a response, and the annotators saw one fixed order, so agreement
+measured in a single order cannot separate "the judge agrees with the humans"
+from "the judge and the humans both preferred whatever came first".
+`--position-bias` judges every item a second time with the responses swapped
+and reports how often the verdict flips. It is reported rather than corrected:
+averaging the two orders would hide the bias inside a number that looks
+steadier than the judge is. Same argument as reversing variant order to test
+whether a latency domination was real.
+
+A label set therefore declares a `mirror` map -- what each label becomes when
+the responses swap -- and mirroring twice must return the original, which is
+what makes it a swap rather than an arbitrary relabelling.

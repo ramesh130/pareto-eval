@@ -8,6 +8,23 @@ dataset makes no difference to the statistics, so this format is deliberately
 independent of `runs/`. That is what lets a released dataset stand in for
 labels nobody here has time to produce.
 
+TWO SHAPES OF ITEM
+------------------
+`absolute` items carry one output and ask the judge to score it against a
+rubric. `pairwise` items carry two and ask which is better, and by how much.
+
+They are different judging jobs, and a calibration of one licenses nothing
+about the other -- scoring a single answer against a rubric and choosing
+between two answers are not the same skill. The mode is therefore part of a
+label set's identity, and the judge is asked a different question for each.
+
+Pairwise matters here beyond convenience: this harness ranks variants against
+each other, so a comparative judgement is the closer analogue of what it does,
+and self-preference bias only exists when a judge is choosing between
+candidates. It is also where the human data is -- multi-annotator preference
+sets run to tens of thousands of items where absolute-rating sets run to
+hundreds.
+
 WHAT A CALIBRATION IS BOUND TO
 ------------------------------
 A label set carries its own rubric and label scale. A judge calibrated against
@@ -21,17 +38,25 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+ABSOLUTE, PAIRWISE = "absolute", "pairwise"
+MODES = (ABSOLUTE, PAIRWISE)
 
 
 @dataclass(frozen=True)
 class LabelledItem:
     item_id: str
     input: str
-    output: str
+    outputs: tuple[str, ...]
     labels: Mapping[str, str]  # rater name -> label
+
+    @property
+    def output(self) -> str:
+        """The single output, for absolute items."""
+        return self.outputs[0] if self.outputs else ""
 
 
 @dataclass(frozen=True)
@@ -42,6 +67,13 @@ class LabelSet:
     labels: Mapping[str, float]  # label -> score, in ascending order
     items: tuple[LabelledItem, ...]
     content_hash: str
+    mode: str = ABSOLUTE
+    # label -> what it becomes when the two responses swap places.
+    mirror: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def is_pairwise(self) -> bool:
+        return self.mode == PAIRWISE
 
     @property
     def scale(self) -> tuple[str, ...]:
@@ -70,16 +102,23 @@ def load_labelset(path: str | Path) -> LabelSet:
 
 
 def save_labelset(labelset: LabelSet, path: str | Path) -> None:
+    def outputs_of(item: LabelledItem) -> dict[str, str]:
+        if labelset.is_pairwise:
+            return {"output_a": item.outputs[0], "output_b": item.outputs[1]}
+        return {"output": item.outputs[0]}
+
     payload = {
         "name": labelset.name,
         "source": labelset.source,
+        "mode": labelset.mode,
+        **({"mirror": dict(labelset.mirror)} if labelset.mirror else {}),
         "rubric": labelset.rubric,
         "labels": dict(labelset.labels),
         "items": [
             {
                 "item_id": item.item_id,
                 "input": item.input,
-                "output": item.output,
+                **outputs_of(item),
                 "labels": dict(item.labels),
             }
             for item in labelset.items
@@ -96,6 +135,10 @@ def _parse(raw: Any, origin: str) -> LabelSet:
     source = _require_str(raw, "source", origin)
     rubric = _require_str(raw, "rubric", origin)
 
+    mode = raw.get("mode", ABSOLUTE)
+    if mode not in MODES:
+        raise ValueError(f"{origin}: 'mode' must be one of {list(MODES)}, got {mode!r}")
+
     labels = raw.get("labels")
     if not isinstance(labels, dict) or not labels:
         raise ValueError(f"{origin}: 'labels' must be a non-empty mapping of label -> score")
@@ -105,6 +148,8 @@ def _parse(raw: Any, origin: str) -> LabelSet:
         if not 0.0 <= value <= 1.0:
             raise ValueError(f"{origin}: label {label!r} maps to {value}, outside 0.0-1.0")
     scale = set(labels)
+
+    mirror = _parse_mirror(raw.get("mirror"), set(labels), mode, origin)
 
     entries = raw.get("items")
     if not isinstance(entries, list) or not entries:
@@ -142,7 +187,7 @@ def _parse(raw: Any, origin: str) -> LabelSet:
             LabelledItem(
                 item_id=item_id,
                 input=str(entry.get("input", "")),
-                output=str(entry.get("output", "")),
+                outputs=_parse_outputs(entry, item_id, mode, origin),
                 labels=dict(item_labels),
             )
         )
@@ -157,8 +202,71 @@ def _parse(raw: Any, origin: str) -> LabelSet:
         rubric=rubric,
         labels=dict(labels),
         items=tuple(items),
-        content_hash=_content_hash(name, rubric, labels, items),
+        mode=mode,
+        mirror=mirror,
+        content_hash=_content_hash(name, rubric, labels, items, mode),
     )
+
+
+def _parse_mirror(
+    raw: Any, labels: set[str], mode: str, origin: str
+) -> dict[str, str]:
+    """How each label reads when the two responses change places.
+
+    Only meaningful for pairwise sets, and required to measure position bias:
+    without it there is no way to say what the judge SHOULD have answered after
+    a swap, so a flipped verdict cannot be told from a consistent one.
+
+    Mirroring twice must return the original, which is what makes it a swap
+    rather than an arbitrary relabelling.
+    """
+    if raw is None:
+        return {}
+    if mode != PAIRWISE:
+        raise ValueError(f"{origin}: 'mirror' only means something for a pairwise set")
+    if not isinstance(raw, dict):
+        raise ValueError(f"{origin}: 'mirror' must be a mapping of label -> label")
+
+    unknown = sorted((set(raw) | set(raw.values())) - labels)
+    if unknown:
+        raise ValueError(f"{origin}: 'mirror' names label(s) {unknown} outside the scale")
+    missing = sorted(labels - set(raw))
+    if missing:
+        raise ValueError(f"{origin}: 'mirror' does not say what {missing} becomes when swapped")
+
+    for label, swapped in raw.items():
+        if raw.get(swapped) != label:
+            raise ValueError(
+                f"{origin}: mirroring {label!r} gives {swapped!r}, but mirroring that gives "
+                f"{raw.get(swapped)!r}. A swap has to undo itself."
+            )
+    return dict(raw)
+
+
+def _parse_outputs(
+    entry: Mapping[str, Any], item_id: str, mode: str, origin: str
+) -> tuple[str, ...]:
+    """The mode decides how many outputs an item must carry.
+
+    A pairwise item with one output has nothing to compare, and an absolute
+    item with two does not say which the label refers to. Either is a silently
+    wrong calibration rather than a loud one, so both are refused.
+    """
+    if mode == PAIRWISE:
+        a, b = entry.get("output_a"), entry.get("output_b")
+        if not isinstance(a, str) or not isinstance(b, str) or not a or not b:
+            raise ValueError(
+                f"{origin}: pairwise item {item_id!r} needs non-empty 'output_a' and "
+                "'output_b'; there is nothing to compare otherwise."
+            )
+        return (a, b)
+
+    if "output_b" in entry:
+        raise ValueError(
+            f"{origin}: absolute item {item_id!r} has an 'output_b'. Set mode: pairwise, "
+            "or drop it -- with two outputs there is no saying which the label describes."
+        )
+    return (str(entry.get("output", "")),)
 
 
 def _content_hash(
@@ -166,6 +274,7 @@ def _content_hash(
     rubric: str,
     labels: Mapping[str, float],
     items: Sequence[LabelledItem],
+    mode: str,
 ) -> str:
     """Hash the content, not the file bytes.
 
@@ -177,13 +286,14 @@ def _content_hash(
     canonical = json.dumps(
         {
             "name": name,
+            "mode": mode,
             "rubric": rubric,
             "labels": dict(labels),
             "items": [
                 {
                     "item_id": i.item_id,
                     "input": i.input,
-                    "output": i.output,
+                    "outputs": list(i.outputs),
                     "labels": dict(i.labels),
                 }
                 for i in items
@@ -210,10 +320,13 @@ def from_rows(
     rubric: str,
     labels: Mapping[str, float],
     rows: Sequence[Mapping[str, Any]],
+    mode: str = ABSOLUTE,
+    mirror: Mapping[str, str] | None = None,
 ) -> LabelSet:
     """Build a label set in memory, e.g. when converting someone else's data."""
     return _parse(
-        {"name": name, "source": source, "rubric": rubric,
-         "labels": dict(labels), "items": list(rows)},
+        {"name": name, "source": source, "mode": mode, "rubric": rubric,
+         "labels": dict(labels), "items": list(rows),
+         **({"mirror": dict(mirror)} if mirror else {})},
         f"<{name}>",
     )

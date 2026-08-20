@@ -73,6 +73,14 @@ Design recorded in `docs/related-work.md`; see CLAUDE.md non-negotiable #3.
       converts NVIDIA's 200 TechQA items (3 independent raters, ordinal
       0/0.5/1). Fetched, not vendored: the data is CC BY-SA 4.0 and this repo
       is MIT, and a label set is a run input rather than a test fixture
+- [x] Pairwise judging mode — `llm_judge` compares two responses as well as
+      scoring one. Separate prompt, separate label-set mode, and the mode is
+      part of the set's content hash so a calibration of one cannot license the
+      other. `--position-bias` re-judges with the responses swapped and reports
+      the flip rate rather than averaging it away
+- [x] `scripts/fetch_helpsteer3.py` — `nvidia/HelpSteer3` preference split:
+      38,459 items, exactly 3 annotators each, ordinal, three domains,
+      CC-BY-4.0. Sixty times the item count the sampling measurement asked for
 - [ ] Our own rubrics' labels, **with at least 3 raters**. Tedious, and the
       entire credibility of the judge rests on it. Three is not a preference:
       `sigma_human` is the spread of the pairwise human-human kappas and is
@@ -175,6 +183,14 @@ trade rather than merged as a win.
 
 ## Open: judge neutrality
 
+Pairwise judging now exists, which is where self-preference bias can actually
+be measured -- an absolute judge scoring one output against a rubric never
+chooses between candidates, so it cannot exhibit the bias at all. The remaining
+work is to use it: run a judge over pairs where one response is from its own
+family and one is not, and see whether the preference moves.
+
+
+
 The report now DECLARES when the judge shares a vendor with a variant it is
 grading, which is the cheap half. The rest is unresolved.
 
@@ -204,6 +220,35 @@ is what should decide, not model size.
 
 Known, measured, and deliberately not yet fixed -- these want a better answer
 than the obvious one.
+
+### The z-score's magnitude is not interpretable, in either direction
+
+Two data sets, two opposite failures of the same statistic. `sigma_human` is
+the spread of three pairwise human kappas, and three numbers do not make a
+scale.
+
+**Too few items and sigma is inflated by noise.** On 50 items a pairwise kappa
+has a 90% range of 0.311 against a decision band 0.089 wide — see below.
+
+**Consistent raters and sigma collapses.** HelpSteer3's three annotators agree
+with each other at kappa 0.585 +/- 0.008 unweighted (0.899 +/- 0.005
+quadratic). The human-like band is then about 0.016 wide, which no judge will
+land inside except by accident, and every judge outside it reads as dozens of
+sigmas away. Our first pairwise calibration returned z = -44 to -54. The
+DIRECTION was right — that judge really is much worse than the humans — but
+z = -51 and z = -5 mean the same thing, and "human-like" was effectively
+unreachable before the judge was even run.
+
+So the verdict remains usable as a three-way direction and its magnitude does
+not. Options, none chosen:
+
+- Report the verdict without the z, since the number invites a precision it
+  does not have
+- Widen the human-like band by a floor on sigma, which is a convention
+  re-entering by the back door and would need saying so
+- Bootstrap a confidence interval on each pairwise kappa and use that spread
+  rather than the between-pair spread — more honest, more work, and it
+  measures a different thing (estimation error, not rater disagreement)
 
 ### The relative gate may need far more labels than planned
 

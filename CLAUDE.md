@@ -147,6 +147,15 @@ for pluggability.
   (0.652) beats the humans' correlation with each other (0.537) -- the same
   failure as an absolute kappa gate. `CorrelationResult.threshold_exceeds_humans`
   exists to make that visible; do not quietly treat the screen as authoritative.
+- **Pairwise and absolute judging are separate modes.** Different prompt
+  template, and the mode is part of a label set's content hash, so a
+  calibration of one cannot license the other. Scoring one answer against a
+  rubric and choosing between two are different skills.
+- **Position bias is reported, never averaged away.** Models favour a position
+  as well as a response. `--position-bias` re-judges with the responses swapped
+  and reports the flip rate; averaging the two orders would hide the bias
+  inside a steadier-looking number. A pairwise label set declares a `mirror`
+  map for this, and mirroring twice must return the original.
 - **A calibration licenses the judge it measured, and no other.**
   `aggregate()` refuses a calibration whose `judge_model` differs from the rows'
   `judged_by`, refuses one carrying no provenance at all, and refuses one whose

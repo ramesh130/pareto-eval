@@ -35,6 +35,7 @@ from .providers.base import Provider, ProviderError, Request
 from .scorers.llm_judge import (
     JUDGE_SYSTEM,
     JudgeError,
+    build_pairwise_prompt,
     build_prompt,
     parse_label,
     prompt_fingerprint,
@@ -281,6 +282,8 @@ class LabelSetJudgement:
     n_failed: int
     per_item: tuple[ItemJudgement, ...] = ()
     judge_prompt: str = ""
+    mode: str = "absolute"
+    swapped: bool = False
 
 
 def judge_labelset(
@@ -291,6 +294,7 @@ def judge_labelset(
     price_tables: Mapping[str, PriceTable] | None = None,
     run_date: date | None = None,
     record_path: str | Path | None = None,
+    swap: bool = False,
 ) -> LabelSetJudgement:
     """Grade every item in a label set, then align with the human labels.
 
@@ -298,6 +302,14 @@ def judge_labelset(
     a judge label and a human label have to describe the same item or the
     kappas are meaningless. How many were dropped is reported rather than
     absorbed, since a judge that often refuses to comply is itself a finding.
+
+    `swap` presents pairwise responses in the opposite order. Models are known
+    to favour a position rather than a response, and the annotators saw one
+    fixed order, so agreement measured in a single order cannot separate "the
+    judge agrees" from "the judge and the humans both preferred whatever came
+    first". Running both orders and comparing is how that gets measured instead
+    of assumed -- the same argument as reversing variant order to test whether
+    a latency domination was real.
     """
     tables = price_tables if price_tables is not None else default_price_tables()
     price = tables[provider_for_model(judge_model, tables)].price_for(
@@ -325,10 +337,16 @@ def judge_labelset(
                 handle.flush()
 
     for index, item in enumerate(labelset.items):
+        if labelset.is_pairwise:
+            outputs = tuple(reversed(item.outputs)) if swap else item.outputs
+            prompt = build_pairwise_prompt(outputs, item.input, expectation)
+        else:
+            prompt = build_prompt(Output(text=item.output), item.input, expectation)
+
         request = Request(
             model=judge_model,
             system=JUDGE_SYSTEM,
-            user=build_prompt(Output(text=item.output), item.input, expectation),
+            user=prompt,
             max_tokens=JUDGE_MAX_TOKENS,
             thinking=False,
         )
@@ -379,6 +397,8 @@ def judge_labelset(
         n_failed=failed,
         per_item=tuple(per_item),
         judge_prompt=prompt_fingerprint(),
+        mode=labelset.mode,
+        swapped=swap,
     )
 
 
@@ -392,3 +412,31 @@ def read_item_judgements(path: str | Path) -> list[ItemJudgement]:
         for line in p.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
+
+
+def position_bias(
+    forward: LabelSetJudgement, reversed_: LabelSetJudgement, mirror: Mapping[str, str]
+) -> dict[str, Any]:
+    """How often the verdict follows the position rather than the response.
+
+    `mirror` maps each label to what it should become when the responses swap
+    ("A" -> "B", a tie to itself). A judge with no position bias returns the
+    mirrored label every time; the flip rate is how far from that it is.
+
+    Reported, never corrected. Averaging the two orders would hide the bias
+    inside a number that looks steadier than the judge actually is.
+    """
+    pairs = [
+        (f.item_id, f.label, r.label)
+        for f, r in zip(forward.per_item, reversed_.per_item, strict=False)
+        if f.label is not None and r.label is not None and f.item_id == r.item_id
+    ]
+    if not pairs:
+        raise ValueError("no item was judged usably in both orders")
+
+    consistent = sum(1 for _, a, b in pairs if mirror.get(a) == b)
+    return {
+        "n_compared": len(pairs),
+        "consistent": consistent,
+        "flip_rate": 1.0 - consistent / len(pairs),
+    }

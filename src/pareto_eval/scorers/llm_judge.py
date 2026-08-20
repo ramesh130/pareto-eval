@@ -29,7 +29,7 @@ harness refuses to build an operating point from them at all.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..types import Output
@@ -40,6 +40,25 @@ from ..types import Output
 DEFAULT_LABELS: Mapping[str, float] = {"pass": 1.0, "fail": 0.0}
 
 JUDGE_SYSTEM = "You are a strict grader. Reply with one label and nothing else."
+
+PAIRWISE_TEMPLATE = """\
+You are comparing two responses to the same task against a rubric. Apply the
+rubric exactly as written; do not add criteria of your own.
+
+RUBRIC
+{rubric}
+
+TASK GIVEN TO BOTH MODELS
+{task_input}
+
+RESPONSE A
+{response_a}
+
+RESPONSE B
+{response_b}
+
+Reply with exactly one of these labels and nothing else: {labels}
+"""
 
 PROMPT_TEMPLATE = """\
 You are grading one response against a rubric. Apply the rubric exactly as
@@ -58,6 +77,26 @@ Reply with exactly one of these labels and nothing else: {labels}
 """
 
 
+def build_pairwise_prompt(
+    outputs: Sequence[str], task_input: str, expectation: Mapping[str, Any]
+) -> str:
+    """Ask which of two responses is better.
+
+    A different question from the absolute prompt, and deliberately a different
+    template: a judge calibrated to score one answer against a rubric has not
+    been shown to choose well between two, and vice versa.
+    """
+    labels = labels_for(expectation)
+    a, b = (outputs + ("", ""))[:2]
+    return PAIRWISE_TEMPLATE.format(
+        rubric=expectation["rubric"].strip(),
+        task_input=task_input.strip(),
+        response_a=a.strip() or "(the model returned nothing)",
+        response_b=b.strip() or "(the model returned nothing)",
+        labels=", ".join(labels),
+    )
+
+
 def prompt_fingerprint() -> str:
     """Identity of the grading instrument's wording.
 
@@ -67,7 +106,8 @@ def prompt_fingerprint() -> str:
     invisible corruption a stale price table produces -- so it is pinned and
     compared.
     """
-    return hashlib.sha256((PROMPT_TEMPLATE + JUDGE_SYSTEM).encode("utf-8")).hexdigest()[:12]
+    material = PROMPT_TEMPLATE + PAIRWISE_TEMPLATE + JUDGE_SYSTEM
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:12]
 
 
 class JudgeError(RuntimeError):
@@ -165,8 +205,10 @@ def deferred_reason() -> str:
 __all__ = [
     "DEFAULT_LABELS",
     "JUDGE_SYSTEM",
+    "PAIRWISE_TEMPLATE",
     "JudgeError",
     "prompt_fingerprint",
+    "build_pairwise_prompt",
     "build_prompt",
     "deferred_reason",
     "labels_for",
