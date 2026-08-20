@@ -189,6 +189,41 @@ chooses between candidates, so it cannot exhibit the bias at all. The remaining
 work is to use it: run a judge over pairs where one response is from its own
 family and one is not, and see whether the preference moves.
 
+### Measured first: gpt-5.6-luna has a substantial POSITION bias
+
+Before self-preference, the plainer bias. 597 HelpSteer3 items judged twice,
+once in each order, $0.48 total:
+
+| | picked whichever response was shown FIRST |
+|---|---|
+| original order | 60.6% |
+| swapped order | 58.3% |
+
+A position-neutral judge's two rates sum to about 100%. These sum to 118.9% --
+an excess of roughly 19 points toward position. On **22.3% of items the judge
+reversed which response it preferred purely because the two changed places**.
+
+The verdict flipped outright on 53.1% once magnitude is counted, though that
+overstates it: the judge picks the same WINNER as Annotator_1 on 79.9% of
+items. It is fair at direction and poor at margin, which is what an ordinal
+kappa punishes hardest, and it explains the r=0.633 against a human baseline of
+0.899 better than "the judge is bad" does.
+
+Two consequences:
+
+- The single-order calibration number is contaminated. Some of that 0.633 is
+  the judge and the annotators both favouring what came first, since the
+  annotators saw one fixed order too. Agreement measured in one order cannot
+  separate those.
+- Using this judge to rank variants pairwise would make the ORDER OF THE
+  VARIANTS affect which one wins. That is the same defect as the parked
+  execution-order bias on the latency axis, arriving on the quality axis.
+
+The gate already refuses this judge. What is unresolved is whether a
+position-bias threshold should be part of the gate rather than a separate
+diagnostic -- a judge could pass correlation and kappa while still flipping on
+a fifth of items, and nothing currently stops it.
+
 
 
 The report now DECLARES when the judge shares a vendor with a variant it is
