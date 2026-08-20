@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .aggregate import AGGREGATION, aggregate_all
 from .calibration import CalibrationRecord, calibrate, save_calibration
+from .correlation import CORRELATION_THRESHOLD, correlation_screen
 from .envfile import DEFAULT_ENV_FILE
 from .envfile import apply as apply_env_file
 from .judge import apply_judgements, judge_labelset, judge_run, judge_spend
@@ -89,6 +90,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "ordinal distance for the label scale. Required: it is a judgement about "
             "your rubric, not a default, and it moves the answer."
+        ),
+    )
+    cal.add_argument(
+        "--correlation-threshold",
+        type=float,
+        default=CORRELATION_THRESHOLD,
+        help=(
+            f"screen out a judge whose mean correlation with the humans is below this "
+            f"(default {CORRELATION_THRESHOLD}, Akoglu's 'very strong' band -- a "
+            "convention, not a measurement)"
         ),
     )
     cal.add_argument("--out", default="calibration.json", help="where to write the record")
@@ -167,6 +178,12 @@ def _calibrate(args: argparse.Namespace) -> int:
         judge_model=args.judge_model,
         record_path=labels_path,
     )
+    screen = correlation_screen(
+        list(graded.judge_labels),
+        graded.ratings,
+        dict(labelset.labels),
+        threshold=args.correlation_threshold,
+    )
     weights = None if args.weights == "none" else args.weights
     result = calibrate(
         list(graded.judge_labels),
@@ -176,6 +193,7 @@ def _calibrate(args: argparse.Namespace) -> int:
     )
     record = CalibrationRecord(
         result=result,
+        correlation=screen,
         judge_model=args.judge_model,
         labelset=labelset.name,
         labelset_hash=labelset.content_hash,
@@ -193,6 +211,23 @@ def _calibrate(args: argparse.Namespace) -> int:
     print(f"  judge spend ${graded.spend_usd:.6f}")
     print()
 
+    print(f"step 1  correlation   mean r={screen.mean_r:.3f} "
+          f"vs threshold {screen.threshold}  -> {'pass' if screen.passed else 'FAIL'}")
+    for name, value in sorted(screen.per_human.items()):
+        print(f"    vs {name:25} {value:+.3f}")
+    for pair, value in sorted(screen.human_pairwise.items()):
+        print(f"    human {pair:23} {value:+.3f}")
+    print(f"    humans with each other, mean {screen.human_mean_r:+.3f}")
+    if screen.threshold_exceeds_humans:
+        print()
+        print(f"    NOTE: the {screen.threshold} threshold is above what the humans")
+        print(f"    themselves reach ({screen.human_mean_r:.3f}). A borrowed constant applied")
+        print("    to data with a lower ceiling rejects judges that are fine by the")
+        print("    only standard available -- the same failure that made an absolute")
+        print("    kappa gate untenable. Consider --correlation-threshold.")
+    print()
+    print("step 2  agreement")
+
     if result.baseline is not None:
         b = result.baseline
         print(f"human baseline  kappa={b.mean:.3f} +/- {b.stdev:.3f} over {b.n_pairs} pair(s)")
@@ -205,12 +240,13 @@ def _calibrate(args: argparse.Namespace) -> int:
     print()
 
     flag = " [DEGRADED]" if result.degraded else ""
-    print(f"verdict   {result.verdict.value}{flag}")
-    print(f"  {result.reason}")
-    print(f"  quality reportable: {result.may_report_quality}")
+    screened = "" if screen.passed else "  (screened out at step 1)"
+    print(f"verdict   {result.verdict.value}{flag}{screened}")
+    print(f"  {record.reason}")
+    print(f"  quality reportable: {record.may_report_quality}")
     print(f"  written to {args.out}")
     print(f"  per-item judge labels in {labels_path}")
-    return 0 if result.may_report_quality else 1
+    return 0 if record.may_report_quality else 1
 
 
 def _judge(args: argparse.Namespace) -> int:

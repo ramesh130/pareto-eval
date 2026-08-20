@@ -51,6 +51,7 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
+from .correlation import CorrelationResult
 from .kappa import cohens_kappa
 
 # At least three raters, or there is no spread to measure a judge against.
@@ -309,6 +310,34 @@ class CalibrationRecord:
     labelset_hash: str
     weights: str | None
     judge_spend_usd: float = 0.0
+    correlation: CorrelationResult | None = None
+
+    @property
+    def verdict(self) -> Verdict:
+        return self.result.verdict
+
+    @property
+    def may_report_quality(self) -> bool:
+        """Both stages, not just the agreement one.
+
+        A judge that fails the correlation screen never earned the right to be
+        measured on agreement, so a kappa verdict computed anyway does not
+        license anything.
+        """
+        if self.correlation is not None and not self.correlation.passed:
+            return False
+        return self.result.may_report_quality
+
+    @property
+    def reason(self) -> str:
+        if self.correlation is not None and not self.correlation.passed:
+            return (
+                f"the judge's mean correlation with the humans is "
+                f"{self.correlation.mean_r:.3f}, below the {self.correlation.threshold} "
+                "screen: it does not even track their scores, so agreement is not worth "
+                "measuring. (The threshold is a convention, not a measurement.)"
+            )
+        return self.result.reason
 
     def to_dict(self) -> dict[str, Any]:
         r = self.result
@@ -332,6 +361,18 @@ class CalibrationRecord:
                     "pairwise": dict(r.baseline.pairwise),
                 }
             ),
+            "correlation": (
+                None
+                if self.correlation is None
+                else {
+                    "mean_r": self.correlation.mean_r,
+                    "per_human": dict(self.correlation.per_human),
+                    "human_pairwise": dict(self.correlation.human_pairwise),
+                    "threshold": self.correlation.threshold,
+                    "passed": self.correlation.passed,
+                }
+            ),
+            "gate_passed": self.may_report_quality,
             "judge_model": self.judge_model,
             "labelset": self.labelset,
             "labelset_hash": self.labelset_hash,
@@ -369,8 +410,20 @@ def load_calibration(path: str | Path) -> CalibrationRecord:
         z=raw.get("z"),
         per_human_kappa=raw.get("per_human_kappa", {}),
     )
+    corr = raw.get("correlation")
     return CalibrationRecord(
         result=result,
+        correlation=(
+            None
+            if corr is None
+            else CorrelationResult(
+                mean_r=corr["mean_r"],
+                per_human=corr["per_human"],
+                human_pairwise=corr.get("human_pairwise", {}),
+                threshold=corr["threshold"],
+                passed=corr["passed"],
+            )
+        ),
         judge_model=raw["judge_model"],
         labelset=raw["labelset"],
         labelset_hash=raw["labelset_hash"],

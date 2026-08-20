@@ -98,9 +98,13 @@ Design recorded in `docs/related-work.md`; see CLAUDE.md non-negotiable #3.
 - [ ] Degraded path: with fewer than 3 raters there is no baseline to measure
       against, so fall back to the absolute 0.6 floor and say plainly that it
       is a convention rather than a measurement
-- [ ] Two-step filter: Pearson r >= 0.80 before kappa, so "correlation is not
-      agreement" is shown with our own numbers instead of asserted in the
-      README
+- [x] Two-step filter: Pearson r before kappa. Shown with our own numbers, and
+      the result went the other way from the paper's: on our data the borrowed
+      0.80 threshold rejects a judge (r=0.652) that correlates with the humans
+      better than they correlate with each other (0.537). The screen reports
+      the human ceiling alongside and says so when the threshold exceeds it.
+      Whether the screen should be relative rather than absolute is now an open
+      question -- see docs/related-work.md
 - [x] Validate the kappa implementation against **hand-derived** worked
       examples. Originally this was to reproduce NVIDIA's 0.801 baseline; that
       is not possible, because the annotations behind it were not released —

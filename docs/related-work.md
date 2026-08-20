@@ -160,6 +160,36 @@ That is a finding about the label set, not about the judge, and it is the kind
 of thing an aggregate kappa hides. It also argues for reporting the label
 distribution alongside any calibration.
 
+### The correlation screen rejects a judge the humans would not
+
+Their two-step method screens on Pearson r >= 0.80 before measuring agreement.
+Running both steps on `gpt-5.6-luna` over the 200 items:
+
+| | judge vs humans | humans vs each other |
+|---|---|---|
+| mean Pearson r | **0.652** | **0.537** |
+
+The judge fails the 0.80 screen. So would every one of the annotators: their
+pairwise correlations are 0.614, 0.458 and 0.537. **The judge tracks the humans
+better than they track each other, and the screen throws it out anyway.**
+
+This is the same failure that made an absolute kappa gate untenable, arriving
+by a different route. 0.80 is Akoglu's "very strong" band -- a convention
+calibrated on some other distribution -- and applying it to data whose
+achievable ceiling is 0.537 rejects judges that are fine by the only standard
+available. A borrowed constant cannot know what agreement is possible on your
+data; only your raters can tell you that.
+
+The screen is implemented faithfully, defaults to 0.80, and says so loudly when
+the threshold exceeds what the raters themselves reach. Whether it should
+instead be relative to the human correlation baseline -- as the kappa gate
+already is -- is left open rather than decided quietly.
+
+Second-order note: two live runs of the same judge over the same items gave
+r = 0.658 and 0.652, kappa 0.617 and 0.607. The judge is not deterministic, so
+a calibration carries run-to-run variance of its own on top of the sampling
+noise already recorded above.
+
 ### Open questions before adopting their method
 
 1. **Their method needs at least 3 annotators; our roadmap assumes fewer.**

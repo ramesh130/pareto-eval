@@ -65,7 +65,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 308 passing (M1 done, M2 nearly done)
+uv run pytest       # 323 passing (M1 done, M2 done)
 uv run ruff check .
 ```
 
@@ -133,6 +133,11 @@ for pluggability.
   `cohens_kappa()` still defaults to unweighted, which is correct for nominal
   pass/fail; the demand sits at the calibration layer where the scale becomes
   an assumption.
+- **The correlation screen's 0.80 is a borrowed convention and is labelled
+  one.** On our own data it rejects a judge whose correlation with the humans
+  (0.652) beats the humans' correlation with each other (0.537) -- the same
+  failure as an absolute kappa gate. `CorrelationResult.threshold_exceeds_humans`
+  exists to make that visible; do not quietly treat the screen as authoritative.
 - **A calibration is bound to a judge model AND a label set.** Calibrating
   Haiku on TechQA rubrics licenses nothing for another model or another kind of
   task. `calibration.json` records both, and a label set's fingerprint hashes

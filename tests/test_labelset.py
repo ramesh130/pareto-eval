@@ -241,3 +241,28 @@ def test_an_unparseable_item_is_still_recorded_with_its_reason(tmp_path):
     assert len(stored) == 6  # every item accounted for, not just the usable ones
     bad = [j for j in stored if j.label is None]
     assert len(bad) == 1 and "no declared label" in bad[0].error
+
+
+def test_a_failed_correlation_screen_blocks_the_gate_whatever_kappa_says(tmp_path):
+    """A judge that cannot even track the humans never earned the right to be
+    measured on agreement, so a kappa verdict computed anyway licenses nothing."""
+    from pareto_eval.calibration import CalibrationResult
+    from pareto_eval.correlation import CorrelationResult
+
+    record = CalibrationRecord(
+        result=CalibrationResult(
+            verdict=Verdict.HUMAN_LIKE, judge_kappa=0.7, n_items=10,
+            degraded=False, reason="agrees like a typical annotator.", per_human_kappa={},
+        ),
+        correlation=CorrelationResult(
+            mean_r=0.4, per_human={}, human_pairwise={}, threshold=0.8, passed=False,
+        ),
+        judge_model="m", labelset="demo", labelset_hash="abc", weights=None,
+    )
+    assert record.result.may_report_quality is True
+    assert record.may_report_quality is False
+    assert "below the 0.8 screen" in record.reason
+
+    path = tmp_path / "c.json"
+    save_calibration(record, path)
+    assert load_calibration(path).may_report_quality is False
