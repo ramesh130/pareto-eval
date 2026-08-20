@@ -65,7 +65,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 323 passing (M1 done, M2 done)
+uv run pytest       # 323 passing (M1-M3 done)
 uv run ruff check .
 ```
 
@@ -133,6 +133,15 @@ for pluggability.
   `cohens_kappa()` still defaults to unweighted, which is correct for nominal
   pass/fail; the demand sits at the calibration layer where the scale becomes
   an assumption.
+- **The chart encodes latency as mark AREA, not radius.** A circle twice as
+  wide reads as four times as big, so putting the value on the radius silently
+  quadruples the claim. `r = sqrt(latency)`, with a test pinning it.
+- **Dominated points are greyed, never dropped from the chart.** Removing them
+  hides the comparison that justifies the frontier. Grey is a de-emphasis role,
+  which is why the chart carries one hue rather than two.
+- **The report is the chart's accessibility channel.** The SVG is static, so it
+  has no tooltips; every number it encodes is in the markdown table beside it,
+  and every point is directly labelled so identity never rests on colour.
 - **The correlation screen's 0.80 is a borrowed convention and is labelled
   one.** On our own data it rejects a judge whose correlation with the humans
   (0.652) beats the humans' correlation with each other (0.537) -- the same

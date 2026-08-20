@@ -1,0 +1,190 @@
+"""The frontier report.
+
+WHAT THIS HAS TO SAY THAT A SCORE TABLE DOES NOT
+------------------------------------------------
+Two things, and they are the reason the project exists.
+
+A dominated variant is named along with WHAT beat it and ON WHICH AXES, because
+"regression detected" is not actionable and "sonnet-cot is beaten by
+sonnet-terse on quality, cost and latency" is.
+
+A trade-off is reported as a trade-off. Two points on the frontier are not
+ranked, because ranking them would require the weighted composite this harness
+refuses to compute. The reader picks against whichever constraint binds for
+them, and the report's job is to make that pickable.
+
+The table is also the accessibility channel for the chart beside it: the SVG is
+static and carries no tooltips, so every number it encodes is here in text.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from ..aggregate import AGGREGATION
+from ..pareto import dominated_by, frontier
+from ..types import COST_USD, DEFAULT_AXES, LATENCY_P95_MS, QUALITY, Axis, OperatingPoint
+
+CHART_FILE = "frontier.svg"
+
+
+def render_report(
+    points: Sequence[OperatingPoint],
+    *,
+    manifest: Mapping[str, Any] | None = None,
+    axes: Sequence[Axis] = DEFAULT_AXES,
+    chart: str | None = CHART_FILE,
+) -> str:
+    if not points:
+        raise ValueError("cannot report on zero operating points")
+
+    meta = manifest or {}
+    on_frontier = [p.variant_id for p in frontier(points, axes)]
+    lines: list[str] = ["# Frontier report", ""]
+
+    lines += _provenance(meta, points)
+    if chart:
+        lines += [f"![Quality against cost]({chart})", ""]
+
+    lines += _table(points, on_frontier)
+    lines += _dominated(points, on_frontier, axes)
+    lines += _trades(points, on_frontier)
+    lines += _caveats(points, meta)
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _provenance(meta: Mapping[str, Any], points: Sequence[OperatingPoint]) -> list[str]:
+    suite = meta.get("suite") or {}
+    rows = [
+        ("suite", suite.get("fingerprint")),
+        ("run", meta.get("run_id")),
+        ("provider(s)", ", ".join(meta.get("providers", [])) or None),
+        ("priced as of", meta.get("priced_as_of_run_date")),
+        ("harness", meta.get("harness_version")),
+        ("git", (meta.get("git_sha") or "")[:12] or None),
+    ]
+    out = [f"- **{k}**: {v}" for k, v in rows if v]
+    if any(p.meta.get("dry_run") for p in points):
+        out.append(
+            "- **DRY RUN — these are not results.** No model was called; quality is "
+            "zero because nothing was answered."
+        )
+    return [*out, ""] if out else []
+
+
+def _table(points: Sequence[OperatingPoint], on_frontier: Sequence[str]) -> list[str]:
+    out = [
+        "## Operating points",
+        "",
+        "| variant | quality | cost (USD) | p95 latency (ms) | frontier |",
+        "|---|---:|---:|---:|:--:|",
+    ]
+    for point in points:
+        mark = "**yes**" if point.variant_id in on_frontier else "no"
+        out.append(
+            f"| `{point.variant_id}` | {point.get(QUALITY):.3f} | "
+            f"{point.get(COST_USD):.6f} | {point.get(LATENCY_P95_MS):.0f} | {mark} |"
+        )
+    return [*out, ""]
+
+
+def _dominated(
+    points: Sequence[OperatingPoint], on_frontier: Sequence[str], axes: Sequence[Axis]
+) -> list[str]:
+    losers = [p for p in points if p.variant_id not in on_frontier]
+    if not losers:
+        return [
+            "## Dominated",
+            "",
+            "None. Every variant is on the frontier, so each one is the best "
+            "available choice under some constraint.",
+            "",
+        ]
+
+    out = ["## Dominated", "", "Beaten outright — there is no constraint under which "
+           "these are the right choice.", ""]
+    for point in losers:
+        for winner in dominated_by(point, points, axes):
+            beats = [
+                ax.name for ax in axes if ax.better(winner.get(ax), point.get(ax))
+            ]
+            ties = [
+                ax.name
+                for ax in axes
+                if not ax.better(winner.get(ax), point.get(ax))
+                and winner.get(ax) == point.get(ax)
+            ]
+            detail = f"better on {_join(beats)}"
+            if ties:
+                detail += f", equal on {_join(ties)}"
+            out.append(f"- `{point.variant_id}` is beaten by `{winner.variant_id}` — {detail}")
+    return [*out, ""]
+
+
+def _trades(points: Sequence[OperatingPoint], on_frontier: Sequence[str]) -> list[str]:
+    kept = [p for p in points if p.variant_id in on_frontier]
+    if len(kept) < 2:
+        return []
+
+    out = [
+        "## Trade-offs",
+        "",
+        "These are not ranked. Each wins on some axis and loses on another, which is "
+        "a result rather than a tie to break — collapsing them into one number is "
+        "exactly what this harness refuses to do. Pick against the constraint that "
+        "binds for you.",
+        "",
+    ]
+    cheapest = min(kept, key=lambda p: p.get(COST_USD))
+    best = max(kept, key=lambda p: p.get(QUALITY))
+    fastest = min(kept, key=lambda p: p.get(LATENCY_P95_MS))
+    out += [
+        f"- cheapest: `{cheapest.variant_id}` at ${cheapest.get(COST_USD):.6f}",
+        f"- highest quality: `{best.variant_id}` at {best.get(QUALITY):.3f}",
+        f"- fastest: `{fastest.variant_id}` at {fastest.get(LATENCY_P95_MS):.0f} ms p95",
+    ]
+    if best.variant_id != cheapest.variant_id:
+        extra = best.get(COST_USD) - cheapest.get(COST_USD)
+        gain = best.get(QUALITY) - cheapest.get(QUALITY)
+        if gain > 0:
+            out.append(
+                f"- the top of the frontier costs ${extra:.6f} more than the bottom "
+                f"for {gain:.3f} more quality"
+            )
+    return [*out, ""]
+
+
+def _caveats(points: Sequence[OperatingPoint], meta: Mapping[str, Any]) -> list[str]:
+    first = points[0]
+    out = ["## How these numbers were made", ""]
+    out += [f"- {axis}: {rule}" for axis, rule in AGGREGATION.items()]
+
+    rank = first.meta.get("p95_rank")
+    if rank:
+        out.append(f"- p95 taken at {rank}")
+    if first.n_tasks < 20:
+        out.append(
+            f"- **{first.n_tasks} tasks.** p95 nearest-rank on a suite this short is at "
+            "or near the maximum, so the latency axis rests on one or two "
+            "measurements."
+        )
+    judged = sorted({p.meta.get("judged_by") for p in points if p.meta.get("judged_by")})
+    if judged:
+        out.append(
+            f"- quality came from judge(s) {_join(judged)}, whose calibration was "
+            "checked before these scores were reported."
+        )
+    out.append(
+        "- **A domination resting only on latency may not be real.** Variants run "
+        "variant-major, so the first slot pays whatever ramp survives the warm-up; "
+        "see ROADMAP “Parked”."
+    )
+    return [*out, ""]
+
+
+def _join(names: Sequence[str]) -> str:
+    names = list(names)
+    if len(names) <= 1:
+        return names[0] if names else ""
+    return ", ".join(names[:-1]) + f" and {names[-1]}"

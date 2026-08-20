@@ -15,17 +15,36 @@ from datetime import date
 from pathlib import Path
 
 from .aggregate import AGGREGATION, aggregate_all
-from .calibration import CalibrationRecord, calibrate, save_calibration
+from .calibration import (
+    CalibrationRecord,
+    calibrate,
+    load_calibration,
+    save_calibration,
+)
 from .correlation import CORRELATION_THRESHOLD, correlation_screen
 from .envfile import DEFAULT_ENV_FILE
 from .envfile import apply as apply_env_file
-from .judge import apply_judgements, judge_labelset, judge_run, judge_spend
+from .judge import (
+    apply_judgements,
+    judge_labelset,
+    judge_run,
+    judge_spend,
+    read_judgements,
+)
 from .labelset import load_labelset
 from .pareto import dominated_by, frontier
 from .pricing import provider_for_model
 from .providers.base import Provider, ProviderError
 from .providers.fake import FakeProvider
-from .runner import MANIFEST_FILE, Run, RunAborted, read_results, run_suite
+from .report import CHART_FILE, frontier_svg, render_report
+from .runner import (
+    MANIFEST_FILE,
+    POINTS_FILE,
+    Run,
+    RunAborted,
+    read_results,
+    run_suite,
+)
 from .suite import load_suite
 from .types import COST_USD, DEFAULT_AXES, LATENCY_P95_MS, QUALITY, OperatingPoint
 
@@ -42,6 +61,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _judge(args)
         if args.command == "calibrate":
             return _calibrate(args)
+        if args.command == "report":
+            return _report(args)
         return _run(args)
     except RunAborted as exc:
         print(f"run aborted: {exc}", file=sys.stderr)
@@ -77,6 +98,17 @@ def _build_parser() -> argparse.ArgumentParser:
         type=date.fromisoformat,
         help="price the run as of this date instead of today (YYYY-MM-DD)",
     )
+    rep = sub.add_parser("report", help="write a markdown frontier report and its chart")
+    rep.add_argument("run_dir", help="a run directory produced by `pareto-eval run`")
+    rep.add_argument(
+        "--calibration",
+        help=(
+            "a calibration.json, required when quality came from a judge -- without "
+            "one the scores cannot be reported as quality at all"
+        ),
+    )
+    rep.add_argument("--out", default=None, help="markdown path (default: <run dir>/report.md)")
+
     cal = sub.add_parser(
         "calibrate",
         help="measure a judge against human labels and decide whether it may report quality",
@@ -161,6 +193,56 @@ def _run(args: argparse.Namespace) -> int:
     )
     _print_run(run)
     return 0
+
+
+def _report(args: argparse.Namespace) -> int:
+    directory = Path(args.run_dir)
+    manifest = json.loads((directory / MANIFEST_FILE).read_text(encoding="utf-8"))
+    points = _points_for(directory, args.calibration)
+
+    out = Path(args.out) if args.out else directory / "report.md"
+    chart = out.parent / CHART_FILE
+    chart.write_text(
+        frontier_svg(
+            points,
+            title="Quality against cost",
+            # The legend already says what the mark size means; repeating it
+            # here just crowds the header.
+            subtitle=f"{manifest.get('suite', {}).get('fingerprint', '')}"
+            f" · {points[0].n_tasks} tasks · {len(points)} variants",
+        ),
+        encoding="utf-8",
+    )
+    out.write_text(render_report(points, manifest=manifest), encoding="utf-8")
+
+    print(f"report  {out}")
+    print(f"chart   {chart}")
+    print(f"  {len(points)} operating point(s)")
+    return 0
+
+
+def _points_for(directory: Path, calibration_path: str | None) -> list[OperatingPoint]:
+    """Prefer the run's own points; otherwise re-aggregate from the raw rows.
+
+    Re-aggregating is free and re-running is not, so a judged run -- which
+    deliberately writes no points.json until its rows have been scored -- is
+    reported from what is already on disk rather than by running it again.
+    """
+    stored = directory / POINTS_FILE
+    if stored.is_file():
+        return [
+            OperatingPoint(
+                variant_id=row["variant_id"],
+                values=row["values"],
+                n_tasks=row.get("n_tasks", 0),
+                meta=row.get("meta", {}),
+            )
+            for row in json.loads(stored.read_text(encoding="utf-8"))
+        ]
+
+    calibration = load_calibration(calibration_path) if calibration_path else None
+    merged = apply_judgements(read_results(directory), read_judgements(directory))
+    return aggregate_all(merged, calibration=calibration)
 
 
 def _calibrate(args: argparse.Namespace) -> int:

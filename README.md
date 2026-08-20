@@ -3,9 +3,9 @@
 Multi-axis evaluation for LLM agents. Quality, cost, and latency are reported
 together as a **Pareto frontier** instead of collapsed into a single score.
 
-> **Status: M1 complete. The frontier, calibration core, suite loader, price
-> table, aggregation, runner and the Anthropic provider are implemented and
-> tested; the judge scorers, reporting and CI gate are not.** See `ROADMAP.md`.
+> **Status: M1–M3 complete.** Runner, two providers, all three scorers, the
+> calibration gate, and reporting are implemented and tested. The CI gate is
+> next. See `ROADMAP.md`.
 
 ## The problem
 
@@ -84,6 +84,10 @@ table prices it, and builds only the providers the selected variants need. One
 run can therefore put Claude and GPT variants on the **same frontier** — which
 is the comparison a single quality score cannot express.
 
+```bash
+uv run pareto-eval report runs/<id>     # writes report.md + frontier.svg
+```
+
 A local `.env` works too (see `.env.example`): it is read when present, but
 only credential variables and never over one already set, so an exported key
 always wins over a stale file. What it did is printed at the top of the run.
@@ -124,7 +128,9 @@ cohens_kappa(["pass"] * 9 + ["fail"], ["pass"] * 10)
 | `src/pareto_eval/runner.py` | Suite executor and run persistence. |
 | `src/pareto_eval/scorers/` | exact_match built; tool_call and llm_judge are M2. |
 | `src/pareto_eval/providers/` | The seam, the fake, and the Anthropic + OpenAI adapters. |
-| `src/pareto_eval/report/` | Markdown + SVG frontier chart. **Not written.** |
+| `src/pareto_eval/report/` | Markdown report + static SVG frontier chart. |
+| `src/pareto_eval/calibration.py` | The three-valued judge gate. |
+| `src/pareto_eval/correlation.py` | The relative correlation screen. |
 | `suites/smoke/` | Runs end to end today. What the demo and CI use. |
 | `suites/smoke-openai/` | The same tasks against OpenAI, for comparison. |
 | `suites/example/tasks.yaml` | Suite format reference, including M2 scorers. |

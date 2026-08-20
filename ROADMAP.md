@@ -118,12 +118,19 @@ Design recorded in `docs/related-work.md`; see CLAUDE.md non-negotiable #3.
 **Demo:** a calibration report showing the verdict, the human baseline it was
 measured against, and where judge and human diverge.
 
-## M3 — Reporting
+## ✅ M3 — Reporting (done)
 
-- [ ] `report/markdown.py` — frontier table, dominated variants and what beat them
-- [ ] `report/chart.py` — quality-vs-cost SVG, frontier joined, dominated points
-      greyed. Inline SVG, no JS dependency
-- [ ] `pareto-eval report runs/{id}`
+- [x] `report/markdown.py` — frontier table, and every dominated variant named
+      with what beat it AND on which axes. Trade-offs are listed without being
+      ranked, since ranking them needs the weighted composite this refuses to
+      compute. The table doubles as the chart's accessibility channel
+- [x] `report/chart.py` — quality-vs-cost SVG, frontier joined, dominated points
+      greyed rather than dropped. Latency rides in the mark AREA, not the radius,
+      so the third axis is on the same chart without overstating itself. Static
+      SVG with no script, so it survives a markdown file, a README or a PDF, and
+      it carries both light and dark themes
+- [x] `pareto-eval report runs/{id}` — reads points.json, or re-aggregates
+      from the raw rows when a judged run has none yet
 
 **Demo:** the chart. This is the artifact that goes in the write-up.
 
