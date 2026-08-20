@@ -147,6 +147,20 @@ for pluggability.
   (0.652) beats the humans' correlation with each other (0.537) -- the same
   failure as an absolute kappa gate. `CorrelationResult.threshold_exceeds_humans`
   exists to make that visible; do not quietly treat the screen as authoritative.
+- **A calibration licenses the judge it measured, and no other.**
+  `aggregate()` refuses a calibration whose `judge_model` differs from the rows'
+  `judged_by`, refuses one carrying no provenance at all, and refuses one whose
+  `judge_prompt` fingerprint differs. Calibrating one judge and then judging
+  with another used to pass silently.
+- **The judge's prompt template is provenance.** The rubric belongs to the
+  suite and is covered by its hash; `PROMPT_TEMPLATE` and `JUDGE_SYSTEM` belong
+  to the harness, and editing them changes every judgement while changing
+  nothing a run otherwise records. `prompt_fingerprint()` pins them.
+- **A calibrated judge is not a neutral one.** Calibration shows agreement with
+  humans on fixed outputs; it cannot show a judge is impartial between the
+  candidates it is ranking, because calibrating never exercises that. The
+  report declares a judge/candidate vendor overlap; see ROADMAP "Open: judge
+  neutrality".
 - **A calibration is bound to a judge model AND a label set.** Calibrating
   Haiku on TechQA rubrics licenses nothing for another model or another kind of
   task. `calibration.json` records both, and a label set's fingerprint hashes

@@ -24,6 +24,7 @@ from typing import Any
 
 from ..aggregate import AGGREGATION
 from ..pareto import dominated_by, frontier
+from ..pricing import provider_for_model
 from ..types import COST_USD, DEFAULT_AXES, LATENCY_P95_MS, QUALITY, Axis, OperatingPoint
 
 CHART_FILE = "frontier.svg"
@@ -185,12 +186,61 @@ def _caveats(points: Sequence[OperatingPoint], meta: Mapping[str, Any]) -> list[
             f"- quality came from judge(s) {_join(judged)}, whose calibration was "
             "checked before these scores were reported."
         )
+        out += _conflict_of_interest(judged, points, meta)
     out.append(
         "- **A domination resting only on latency may not be real.** Variants run "
         "variant-major, so the first slot pays whatever ramp survives the warm-up; "
         "see ROADMAP “Parked”."
     )
     return [*out, ""]
+
+
+def _conflict_of_interest(
+    judged: Sequence[str], points: Sequence[OperatingPoint], meta: Mapping[str, Any]
+) -> list[str]:
+    """Say so when the judge shares a vendor with something it is grading.
+
+    A calibrated judge has been shown to agree with humans about a fixed set of
+    outputs. That says nothing about whether it is NEUTRAL between candidates,
+    and here the candidates are models being ranked against each other -- so
+    same-family favouritism would land directly on the axis that decides which
+    variant wins. Calibration cannot detect it, because calibrating never
+    exercises it.
+
+    This names the conflict rather than correcting it. A reader can discount
+    accordingly; silently proceeding gives them nothing to discount.
+    """
+    models = {
+        v.get("model"): v.get("id")
+        for v in meta.get("variants", [])
+        if v.get("model")
+    }
+    if not models:
+        return []
+
+    conflicted: list[str] = []
+    for judge in judged:
+        try:
+            judge_vendor = provider_for_model(judge)
+        except ValueError:
+            continue
+        for model, variant_id in models.items():
+            try:
+                if provider_for_model(model) == judge_vendor:
+                    conflicted.append(f"`{variant_id}` ({model})")
+            except ValueError:
+                continue
+
+    if not conflicted:
+        return []
+    return [
+        f"- **The judge shares a vendor with {_join(sorted(set(conflicted)))}.** A "
+        "calibrated judge has been shown to agree with humans; it has not been shown "
+        "to be neutral between candidates, and calibration cannot show that because "
+        "it never exercises it. Same-family favouritism would land on the axis that "
+        "decides which variant wins. Treat quality differences involving those "
+        "variants as less certain than the number suggests."
+    ]
 
 
 def _join(names: Sequence[str]) -> str:

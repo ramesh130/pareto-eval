@@ -141,6 +141,18 @@ measured against, and where judge and human diverge.
       exit non-zero naming **which** point beat it and on which axes
 - [ ] Distinguish *dominated* (fail) from *trade-off* (report, do not fail) --
       this distinction is the whole reason the tool exists
+- [ ] **Refuse to compare across a judge-provenance mismatch.** Judge choice
+      moves the quality axis, so a candidate judged by one model is not
+      comparable to a baseline judged by another: the swap presents as a
+      regression, or masks one. The gate must refuse rather than warn — same
+      argument as `uv sync --locked` failing on a stale lockfile. `aggregate()`
+      already refuses a calibration that does not belong to the rows it is
+      shown, including a changed judge prompt; the gate needs the same check
+      between two runs
+- [ ] **Decide what a non-deterministic candidate means for the gate.** A
+      variant sampling at temperature > 0 moves between runs with no code
+      change, so the gate compares one draw against another. Hard refusal,
+      widened tolerance, or carry the flag into the gate output — undecided
 - [ ] `.github/workflows/eval.yml` — **gate on committed run artifacts, not on
       a live eval.** Fork pull requests receive no secrets on a public repo, so
       a gate that has to call the API cannot run on the main contribution path,
@@ -160,6 +172,33 @@ trade rather than merged as a win.
 - [ ] Post: *"Rate-Distortion Curves for LLM Agents"* — the codec analogy,
       the frontier, the kappa argument, real numbers
 - [ ] README updated with actual results
+
+## Open: judge neutrality
+
+The report now DECLARES when the judge shares a vendor with a variant it is
+grading, which is the cheap half. The rest is unresolved.
+
+A calibrated judge has been shown to agree with humans about a fixed set of
+outputs. It has not been shown to be **neutral between candidates** — and
+Judge's Verdict cannot show that either, because it grades a fixed RAG system
+where the judge has no stake in the outcome. We rank model variants against
+each other, so same-family favouritism lands directly on the axis that decides
+which variant wins. It also compounds with super-consistency: a judge that both
+flattens ambiguity and mildly favours its own family produces a frontier that
+looks clean and decisive and is neither.
+
+Two mitigations worth weighing, neither built:
+
+- Prefer a judge from outside the families under test, stated and checkable.
+- Run two judges from different vendors and treat disagreement between them as
+  evidence the quality gap is not real — which fits this project's habit of
+  reporting uncertainty rather than resolving it.
+
+Note also that the strongest model is the wrong default judge. The paper's top
+performers ran 30B–72B and a small Gemini Flash Lite beat much larger open
+models; the judge runs across the whole suite on every evaluation, so a
+calibrated cheap judge beats an uncalibrated frontier one. The calibration gate
+is what should decide, not model size.
 
 ## Parked
 

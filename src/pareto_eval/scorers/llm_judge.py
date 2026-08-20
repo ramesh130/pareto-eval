@@ -28,6 +28,7 @@ harness refuses to build an operating point from them at all.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from typing import Any
 
@@ -37,6 +38,8 @@ from ..types import Output
 # with two labels there is no ordinal distance to argue about, which is why
 # the calibration layer demands an explicit weighting only when it matters.
 DEFAULT_LABELS: Mapping[str, float] = {"pass": 1.0, "fail": 0.0}
+
+JUDGE_SYSTEM = "You are a strict grader. Reply with one label and nothing else."
 
 PROMPT_TEMPLATE = """\
 You are grading one response against a rubric. Apply the rubric exactly as
@@ -53,6 +56,18 @@ RESPONSE TO GRADE
 
 Reply with exactly one of these labels and nothing else: {labels}
 """
+
+
+def prompt_fingerprint() -> str:
+    """Identity of the grading instrument's wording.
+
+    The rubric is the suite's and is covered by the suite hash; this template
+    and system line are the harness's. Editing them changes every judgement
+    without changing anything a run currently records, which is the same
+    invisible corruption a stale price table produces -- so it is pinned and
+    compared.
+    """
+    return hashlib.sha256((PROMPT_TEMPLATE + JUDGE_SYSTEM).encode("utf-8")).hexdigest()[:12]
 
 
 class JudgeError(RuntimeError):
@@ -149,7 +164,9 @@ def deferred_reason() -> str:
 
 __all__ = [
     "DEFAULT_LABELS",
+    "JUDGE_SYSTEM",
     "JudgeError",
+    "prompt_fingerprint",
     "build_prompt",
     "deferred_reason",
     "labels_for",

@@ -221,6 +221,10 @@ def _reject_uncalibrated_judge(
     judged = sorted({r.meta["judged_by"] for r in results if r.meta.get("judged_by")})
     if not judged:
         return
+
+    if calibration is not None:
+        _reject_foreign_calibration(judged, results, variant_id, calibration)
+
     if calibration is None:
         raise ValueError(
             f"variant {variant_id!r} has scores from judge(s) {judged} and no calibration "
@@ -233,6 +237,44 @@ def _reject_uncalibrated_judge(
             f"variant {variant_id!r} has scores from judge(s) {judged}, whose calibration "
             f"verdict is {calibration.verdict.value!r}: {calibration.reason} "
             "Refusing to report these scores as quality."
+        )
+
+
+def _reject_foreign_calibration(
+    judged: Sequence[str],
+    results: Sequence[RunResult],
+    variant_id: str,
+    calibration: Any,
+) -> None:
+    """A calibration licenses the judge it measured, and no other.
+
+    Without this a calibration of one model silently vouches for scores another
+    model produced -- not by anyone's bad faith, just by calibrating one judge
+    and then judging with a different one. The gate would pass and the number
+    would look ordinary.
+    """
+    measured = getattr(calibration, "judge_model", None)
+    if measured is None:
+        raise ValueError(
+            f"variant {variant_id!r} has scores from judge(s) {list(judged)}, but the "
+            "supplied calibration carries no judge provenance. Pass a CalibrationRecord "
+            "-- a bare result cannot be shown to belong to these rows."
+        )
+    if sorted({measured}) != sorted(set(judged)):
+        raise ValueError(
+            f"variant {variant_id!r} was judged by {list(judged)} but the calibration "
+            f"measured {measured!r}. A calibration licenses the judge it measured and no "
+            "other; re-calibrate against the judge that actually scored these rows."
+        )
+
+    pinned = getattr(calibration, "judge_prompt", "") or ""
+    used = sorted({r.meta.get("judge_prompt", "") for r in results if r.meta.get("judged_by")})
+    if pinned and used and used != [pinned]:
+        raise ValueError(
+            f"variant {variant_id!r} was judged with prompt {used} but the calibration "
+            f"measured prompt {pinned!r}. The grading instrument's wording changed "
+            "between calibrating and judging, so the calibration does not describe "
+            "these scores."
         )
 
 

@@ -209,3 +209,40 @@ def test_a_non_deterministic_variant_is_flagged_in_the_report():
 
 def test_a_deterministic_run_carries_no_such_flag():
     assert "non-deterministically" not in render_report(POINTS)
+
+
+def test_a_judge_sharing_a_vendor_with_a_candidate_is_declared():
+    """Calibration shows a judge agrees with humans. It does not show the judge
+    is neutral between candidates, and here the candidates are models being
+    ranked against each other."""
+    points = [op("a", 0.9, 1.0, 100, judged_by="claude-haiku-4-5")]
+    manifest = {"variants": [{"id": "a", "model": "claude-sonnet-5"}]}
+    report = render_report(points, manifest=manifest)
+
+    assert "shares a vendor with" in report
+    assert "`a` (claude-sonnet-5)" in report
+    assert "has not been shown" in report
+
+
+def test_a_judge_from_another_vendor_raises_no_conflict():
+    points = [op("a", 0.9, 1.0, 100, judged_by="gpt-5.6-luna")]
+    manifest = {"variants": [{"id": "a", "model": "claude-sonnet-5"}]}
+    assert "shares a vendor" not in render_report(points, manifest=manifest)
+
+
+def test_only_the_conflicted_variants_are_named():
+    points = [
+        op("clau", 0.9, 1.0, 100, judged_by="claude-haiku-4-5"),
+        op("oai", 0.8, 1.0, 100, judged_by="claude-haiku-4-5"),
+    ]
+    manifest = {"variants": [{"id": "clau", "model": "claude-sonnet-5"},
+                             {"id": "oai", "model": "gpt-5.6-luna"}]}
+    report = render_report(points, manifest=manifest)
+    conflict = [ln for ln in report.splitlines() if "shares a vendor" in ln][0]
+    assert "clau" in conflict and "oai" not in conflict
+
+
+def test_an_unpriced_judge_model_does_not_break_the_report():
+    points = [op("a", 0.9, 1.0, 100, judged_by="some-local-model")]
+    manifest = {"variants": [{"id": "a", "model": "claude-sonnet-5"}]}
+    assert "shares a vendor" not in render_report(points, manifest=manifest)

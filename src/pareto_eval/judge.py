@@ -32,7 +32,14 @@ from typing import Any
 from .labelset import LabelSet
 from .pricing import PriceTable, default_price_tables, provider_for_model
 from .providers.base import Provider, ProviderError, Request
-from .scorers.llm_judge import JudgeError, build_prompt, parse_label, score_for
+from .scorers.llm_judge import (
+    JUDGE_SYSTEM,
+    JudgeError,
+    build_prompt,
+    parse_label,
+    prompt_fingerprint,
+    score_for,
+)
 from .suite import Suite, Task
 from .types import Output, RunResult, ToolCall
 
@@ -58,6 +65,7 @@ class Judgement:
     tokens_in: int
     tokens_out: int
     error: str | None = None
+    judge_prompt: str = ""
 
 
 def judge_run(
@@ -104,7 +112,7 @@ def _judge_one(row: RunResult, task: Task, provider: Provider, model: str, price
     prompt = build_prompt(_output_of(row), task.input, task.expectation)
     request = Request(
         model=model,
-        system="You are a strict grader. Reply with one label and nothing else.",
+        system=JUDGE_SYSTEM,
         user=prompt,
         max_tokens=JUDGE_MAX_TOKENS,
         thinking=False,
@@ -138,6 +146,7 @@ def _judge_one(row: RunResult, task: Task, provider: Provider, model: str, price
             tokens_in=completion.tokens_in,
             tokens_out=completion.tokens_out,
             error=str(exc),
+            judge_prompt=prompt_fingerprint(),
         )
 
     return Judgement(
@@ -150,6 +159,7 @@ def _judge_one(row: RunResult, task: Task, provider: Provider, model: str, price
         latency_ms=completion.latency_ms,
         tokens_in=completion.tokens_in,
         tokens_out=completion.tokens_out,
+        judge_prompt=prompt_fingerprint(),
     )
 
 
@@ -183,6 +193,7 @@ def apply_judgements(
                 meta={
                     **row.meta,
                     "judged_by": judgement.judge_model,
+                    "judge_prompt": judgement.judge_prompt,
                     "judge_label": judgement.label,
                     "judge_cost_usd": judgement.cost_usd,
                     "pending_scorer": None,
@@ -269,6 +280,7 @@ class LabelSetJudgement:
     n_unparseable: int
     n_failed: int
     per_item: tuple[ItemJudgement, ...] = ()
+    judge_prompt: str = ""
 
 
 def judge_labelset(
@@ -315,7 +327,7 @@ def judge_labelset(
     for index, item in enumerate(labelset.items):
         request = Request(
             model=judge_model,
-            system="You are a strict grader. Reply with one label and nothing else.",
+            system=JUDGE_SYSTEM,
             user=build_prompt(Output(text=item.output), item.input, expectation),
             max_tokens=JUDGE_MAX_TOKENS,
             thinking=False,
@@ -366,6 +378,7 @@ def judge_labelset(
         n_unparseable=unparseable,
         n_failed=failed,
         per_item=tuple(per_item),
+        judge_prompt=prompt_fingerprint(),
     )
 
 

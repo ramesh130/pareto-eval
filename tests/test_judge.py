@@ -4,7 +4,7 @@ import pytest
 import yaml
 
 from pareto_eval.aggregate import aggregate_all
-from pareto_eval.calibration import CalibrationResult, Verdict
+from pareto_eval.calibration import CalibrationRecord, CalibrationResult, Verdict
 from pareto_eval.judge import (
     apply_judgements,
     judge_run,
@@ -150,18 +150,29 @@ def test_an_unparseable_verdict_is_recorded_rather_than_crashing_the_pass(tmp_pa
 # --- the gate ----------------------------------------------------------------
 
 
-def passing_calibration():
-    return CalibrationResult(
-        verdict=Verdict.HUMAN_LIKE, judge_kappa=0.7, n_items=50,
-        degraded=False, reason="ok", per_human_kappa={},
+def record(verdict, kappa, reason, judge=JUDGE_MODEL, prompt=None):
+    """A calibration as the CLI produces one: bound to the judge it measured."""
+    from pareto_eval.scorers.llm_judge import prompt_fingerprint
+
+    return CalibrationRecord(
+        result=CalibrationResult(
+            verdict=verdict, judge_kappa=kappa, n_items=50,
+            degraded=False, reason=reason, per_human_kappa={},
+        ),
+        judge_model=judge,
+        labelset="demo",
+        labelset_hash="abc",
+        weights="quadratic",
+        judge_prompt=prompt_fingerprint() if prompt is None else prompt,
     )
+
+
+def passing_calibration():
+    return record(Verdict.HUMAN_LIKE, 0.7, "ok")
 
 
 def failing_calibration():
-    return CalibrationResult(
-        verdict=Verdict.BELOW_BASELINE, judge_kappa=0.1, n_items=50,
-        degraded=False, reason="agrees far less than the humans do.", per_human_kappa={},
-    )
+    return record(Verdict.BELOW_BASELINE, 0.1, "agrees far less than the humans do.")
 
 
 def judged(tmp_path, verdict_text="pass"):
@@ -224,3 +235,43 @@ def test_the_manifest_records_where_the_suite_lives_so_judging_can_find_it(tmp_p
     run = run_suite(suite, answering("Canberra"), out_dir=tmp_path / "runs")
     manifest = json.loads((run.directory / "manifest.json").read_text())
     assert load_suite(manifest["suite"]["path"]).fingerprint == suite.fingerprint
+
+
+def test_a_calibration_of_a_different_judge_is_refused(tmp_path):
+    """Calibrate one model, judge with another, and the gate would otherwise
+    pass with a number that looks entirely ordinary."""
+    merged = judged(tmp_path)
+    other = record(Verdict.HUMAN_LIKE, 0.9, "ok", judge="claude-opus-5")
+
+    with pytest.raises(ValueError, match="calibration measured 'claude-opus-5'"):
+        aggregate_all(merged, calibration=other)
+
+
+def test_a_calibration_with_no_provenance_is_refused(tmp_path):
+    """A bare result cannot be shown to belong to these rows."""
+    bare = CalibrationResult(
+        verdict=Verdict.HUMAN_LIKE, judge_kappa=0.7, n_items=50,
+        degraded=False, reason="ok", per_human_kappa={},
+    )
+    with pytest.raises(ValueError, match="carries no judge provenance"):
+        aggregate_all(judged(tmp_path), calibration=bare)
+
+
+def test_a_changed_judge_prompt_invalidates_the_calibration(tmp_path):
+    """The rubric is the suite's and is hashed there; this template is the
+    harness's, and editing it changes every judgement while changing nothing a
+    run otherwise records."""
+    stale = record(Verdict.HUMAN_LIKE, 0.7, "ok", prompt="deadbeef1234")
+
+    with pytest.raises(ValueError, match="grading instrument's wording changed"):
+        aggregate_all(judged(tmp_path), calibration=stale)
+
+
+def test_the_judge_prompt_pin_is_recorded_on_every_judgement(tmp_path):
+    from pareto_eval.scorers.llm_judge import prompt_fingerprint
+
+    suite = judge_suite(tmp_path / "s")
+    run = run_suite(suite, answering("Canberra"), out_dir=tmp_path / "runs")
+    judgements = judge_run(run.directory, suite, list(run.results), answering("pass"),
+                           judge_model=JUDGE_MODEL)
+    assert judgements[0].judge_prompt == prompt_fingerprint()

@@ -311,6 +311,7 @@ class CalibrationRecord:
     weights: str | None
     judge_spend_usd: float = 0.0
     correlation: CorrelationResult | None = None
+    judge_prompt: str = ""
 
     @property
     def verdict(self) -> Verdict:
@@ -373,6 +374,7 @@ class CalibrationRecord:
             ),
             "gate_passed": self.may_report_quality,
             "judge_model": self.judge_model,
+            "judge_prompt": self.judge_prompt,
             "labelset": self.labelset,
             "labelset_hash": self.labelset_hash,
             "weights": self.weights,
@@ -427,6 +429,7 @@ def load_calibration(path: str | Path) -> CalibrationRecord:
             )
         ),
         judge_model=raw["judge_model"],
+        judge_prompt=raw.get("judge_prompt", ""),
         labelset=raw["labelset"],
         labelset_hash=raw["labelset_hash"],
         weights=raw.get("weights"),
