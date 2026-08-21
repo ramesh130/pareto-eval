@@ -174,6 +174,14 @@ measured against, and where judge and human diverge.
 **Demo:** a PR that raises quality while tripling cost, correctly flagged as a
 trade rather than merged as a win.
 
+## Open: build on DeepEval rather than beside it?
+
+`docs/related-work.md` carries the analysis. In short: DeepEval has 45
+LLM-judge metrics and no kappa, calibration, agreement, latency or cost
+anywhere in 2,542 files. Our scorers compete with it and lose; our frontier,
+price table, gate and refusals do not overlap with it at all and would apply to
+its metrics. Undecided, and deliberately not acted on.
+
 ## M5 — Write-up
 
 - [ ] Run a real frontier across 3-4 models on a real suite

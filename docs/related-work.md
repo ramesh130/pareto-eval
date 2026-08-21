@@ -255,3 +255,78 @@ pairwise kappas 0.458, 0.606, 0.515 -- and give a usable baseline.
 `pareto-eval calibrate` refuses to build a baseline from anything not marked
 `independent`. `unknown` is the default and is not treated as a synonym for
 fine.
+
+
+---
+
+# Tools in this space
+
+The sections above are papers and datasets. This one is about the software
+someone would use instead of this project, which is a different question and
+the one that decides whether the project should exist.
+
+## DeepEval (confident-ai/deepeval)
+
+Checked 2026-08-21 against the repository tree, not the marketing. 17,750
+stars, 1,829 forks, Apache-2.0, pushed the same day, 2,542 files, 45 metric
+families — hallucination, faithfulness, contextual precision and recall, tool
+correctness, PII leakage, bias, toxicity, agent and conversational metrics.
+Plus pytest integration, tracing, and four prompt-optimisation algorithms.
+
+It is a better test framework than this project will ever be, and it does
+"run scorers over a suite" properly. That part of our runner is the least
+interesting thing we have built.
+
+### What is absent, by file count across all 2,542 files
+
+| concept | files |
+|---|---|
+| kappa | **0** |
+| calibration | **0** |
+| agreement, inter-rater | **0** |
+| correlation, Spearman | **0** |
+| latency | **0** |
+| cost | 1 — a tracing test schema |
+
+Its one `pareto` hit is real and unrelated: `deepeval/optimizer/policies`,
+inside the GEPA prompt optimiser, computing a frontier over per-instance
+quality scores to choose which prompt candidates to keep. Quality against
+quality, as an optimisation internal. Not an axis of cost or latency, and not a
+reporting surface.
+
+So DeepEval ships **45 LLM-judge metrics and no way to check whether any of them
+agrees with a human on your data.** G-Eval inherits correlation figures from its
+own paper, measured on that paper's benchmarks; nothing in the framework lets
+you validate it on your rubrics. That absence is this project's entire thesis,
+which is a better position to be in than overlapping with it.
+
+### What that implies
+
+Continuing to build scorers is competing, and losing, against a project with
+1,829 forks. The parts that are actually ours are the frontier and dominance,
+the dated price tables, the judge gate, the refusals in `aggregate()`, and the
+report. Those layer on top of somebody else's metrics without conflict: every
+DeepEval metric is a judge our gate could refuse, which is exactly the value we
+would be adding.
+
+**One real friction.** The latency axis needs timing around the model call
+specifically, which is why `providers/base.py` exists. If DeepEval makes the
+calls, that precision goes. Keeping our provider layer for generation and using
+DeepEval only for scoring avoids it.
+
+### The honest counterweight
+
+Everything in this document is a record of the calibration gate being harder to
+use than to argue for. Three independent raters minimum; both public datasets
+failed, one unreproducible and one agreement-filtered; sigma is fragile at both
+ends. There is a real chance the gate is more defensible as an argument than as
+a tool.
+
+That still points at integration rather than abandonment. "Here is a framework
+with 17,700 stars, 45 judge-based metrics and no calibration anywhere, here is
+what adding one takes, and here is why it is harder than it looks" is a
+stronger piece of work than either continuing alone or adopting DeepEval as it
+stands.
+
+**Status: analysis, not a decision.** Nothing has been changed on the strength
+of it. If the integration is taken, it becomes an entry in `docs/decisions.md`.
