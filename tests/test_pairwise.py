@@ -214,3 +214,64 @@ def test_an_occasional_failure_does_not_stop_the_pass():
 
     graded = judge_labelset(make(), FakeProvider(flaky), judge_model="claude-haiku-4-5")
     assert graded.n_failed > 0 and graded.n_items > 0
+
+
+# --- prompt styles -----------------------------------------------------------
+
+
+def test_the_reasoned_style_asks_for_comparison_before_a_verdict():
+    """The terse prompt forbids reasoning and caps output at 64 tokens, which
+    is the opposite of what the LLM-as-judge literature recommends."""
+    from pareto_eval.scorers.llm_judge import MAX_TOKENS, REASONED, judge_prompt
+
+    system, template = judge_prompt("pairwise", REASONED)
+    prompt = build_pairwise_prompt(("alpha", "beta"), "q",
+                                   {"rubric": RUBRIC, "labels": LABELS}, REASONED)
+    assert "two or three sentences" in prompt
+    assert "[[LABEL]]" in prompt
+    assert MAX_TOKENS[REASONED] > MAX_TOKENS["terse"]
+    assert "ORDER" in system and "LENGTH" in system
+
+
+def test_the_verdict_marker_beats_labels_mentioned_while_reasoning():
+    """A reasoned reply names labels in its explanation, so last-line matching
+    would pick up the argument rather than the conclusion."""
+    from pareto_eval.scorers.llm_judge import parse_label
+
+    reply = "A is clearly better than B here, though B is tidier.\n[[A]]"
+    assert parse_label(reply, {"rubric": RUBRIC, "labels": LABELS}) == "A"
+
+
+def test_a_bare_label_still_parses_without_a_marker():
+    from pareto_eval.scorers.llm_judge import parse_label
+
+    assert parse_label("tie", {"rubric": RUBRIC, "labels": LABELS}) == "tie"
+
+
+def test_each_style_and_mode_has_its_own_fingerprint():
+    """Hashing all templates together meant adding a style invalidated every
+    existing calibration, including ones whose wording had not moved."""
+    from pareto_eval.scorers.llm_judge import REASONED, TERSE, prompt_fingerprint
+
+    prints = {
+        prompt_fingerprint(mode, style)
+        for mode in ("absolute", "pairwise")
+        for style in (TERSE, REASONED)
+    }
+    assert len(prints) == 4
+
+
+def test_an_unknown_style_is_refused():
+    from pareto_eval.scorers.llm_judge import judge_prompt
+
+    with pytest.raises(ValueError, match="no judge prompt for mode"):
+        judge_prompt("pairwise", "poetic")
+
+
+def test_the_style_reaches_the_provider():
+    from pareto_eval.scorers.llm_judge import REASONED
+
+    provider = scripted(["[[A]]"] * 6)
+    judge_labelset(make(), provider, judge_model="claude-haiku-4-5", style=REASONED)
+    assert "two or three sentences" in provider.requests[0].user
+    assert provider.requests[0].max_tokens == 640

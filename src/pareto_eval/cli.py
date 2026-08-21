@@ -147,6 +147,15 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     cal.add_argument("--out", default="calibration.json", help="where to write the record")
     cal.add_argument(
+        "--judge-style",
+        default="terse",
+        choices=["terse", "reasoned"],
+        help=(
+            "terse asks for a bare label; reasoned asks the judge to compare first "
+            "and names the position and length biases in the prompt"
+        ),
+    )
+    cal.add_argument(
         "--judge-effort",
         help=(
             "reasoning effort for the judge. Omitted means thinking off, which "
@@ -277,6 +286,7 @@ def _calibrate(args: argparse.Namespace) -> int:
         _provider_for_model(args.judge_model),
         judge_model=args.judge_model,
         judge_effort=args.judge_effort,
+        style=args.judge_style,
         record_path=labels_path,
     )
     screen = correlation_screen(
@@ -319,6 +329,7 @@ def _calibrate(args: argparse.Namespace) -> int:
             _provider_for_model(args.judge_model),
             judge_model=args.judge_model,
             judge_effort=args.judge_effort,
+            style=args.judge_style,
             record_path=Path(args.out).with_suffix(".swapped.jsonl"),
             swap=True,
         )
@@ -391,6 +402,7 @@ def _judge(args: argparse.Namespace) -> int:
     judgements = judge_run(
         directory, suite, results, provider, judge_model=args.judge_model,
         judge_effort=args.judge_effort,
+        style=args.judge_style,
     )
 
     print(f"suite   {suite.fingerprint}")

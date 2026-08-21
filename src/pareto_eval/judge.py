@@ -33,10 +33,12 @@ from .labelset import LabelSet
 from .pricing import PriceTable, default_price_tables, provider_for_model
 from .providers.base import Provider, ProviderError, Request
 from .scorers.llm_judge import (
-    JUDGE_SYSTEM,
+    MAX_TOKENS,
+    TERSE,
     JudgeError,
     build_pairwise_prompt,
     build_prompt,
+    judge_prompt,
     parse_label,
     prompt_fingerprint,
     score_for,
@@ -49,8 +51,6 @@ JUDGEMENTS_FILE = "judgements.jsonl"
 # A label and nothing else. Generous enough for a model that adds a stray word
 # before complying, tight enough that a rambling verdict is cut off and fails
 # to parse -- which is the correct outcome, not a loss.
-JUDGE_MAX_TOKENS = 64
-
 # Stop after this many calls in a row fail. A judge that cannot answer the
 # first handful will not answer the next five hundred, and the failure is
 # almost always one thing wrong with every request rather than bad luck --
@@ -84,6 +84,7 @@ def judge_run(
     *,
     judge_model: str,
     judge_effort: str | None = None,
+    style: str = TERSE,
     price_tables: Mapping[str, PriceTable] | None = None,
     run_date: date | None = None,
 ) -> list[Judgement]:
@@ -110,7 +111,9 @@ def judge_run(
                 f"{suite.fingerprint}. The run and the suite have diverged; re-run rather "
                 "than judging rows the suite no longer describes."
             )
-        judgement = _judge_one(row, task, provider, judge_model, price, judge_effort)
+        judgement = _judge_one(
+            row, task, provider, judge_model, price, judge_effort, style
+        )
         _append(path, judgement)
         judgements.append(judgement)
 
@@ -119,14 +122,15 @@ def judge_run(
 
 def _judge_one(
     row: RunResult, task: Task, provider: Provider, model: str, price: Any,
-    effort: str | None = None,
+    effort: str | None = None, style: str = TERSE,
 ) -> Judgement:
-    prompt = build_prompt(_output_of(row), task.input, task.expectation)
+    prompt = build_prompt(_output_of(row), task.input, task.expectation, style)
+    system, _ = judge_prompt("absolute", style)
     request = Request(
         model=model,
-        system=JUDGE_SYSTEM,
+        system=system,
         user=prompt,
-        max_tokens=JUDGE_MAX_TOKENS,
+        max_tokens=MAX_TOKENS[style],
         **_thinking(effort),
     )
 
@@ -158,7 +162,7 @@ def _judge_one(
             tokens_in=completion.tokens_in,
             tokens_out=completion.tokens_out,
             error=str(exc),
-            judge_prompt=prompt_fingerprint(),
+            judge_prompt=prompt_fingerprint("absolute", style),
         )
 
     return Judgement(
@@ -171,7 +175,7 @@ def _judge_one(
         latency_ms=completion.latency_ms,
         tokens_in=completion.tokens_in,
         tokens_out=completion.tokens_out,
-        judge_prompt=prompt_fingerprint(),
+        judge_prompt=prompt_fingerprint("absolute", style),
     )
 
 
@@ -303,6 +307,7 @@ def judge_labelset(
     *,
     judge_model: str,
     judge_effort: str | None = None,
+    style: str = TERSE,
     price_tables: Mapping[str, PriceTable] | None = None,
     run_date: date | None = None,
     record_path: str | Path | None = None,
@@ -351,15 +356,16 @@ def judge_labelset(
     for index, item in enumerate(labelset.items):
         if labelset.is_pairwise:
             outputs = tuple(reversed(item.outputs)) if swap else item.outputs
-            prompt = build_pairwise_prompt(outputs, item.input, expectation)
+            prompt = build_pairwise_prompt(outputs, item.input, expectation, style)
         else:
-            prompt = build_prompt(Output(text=item.output), item.input, expectation)
+            prompt = build_prompt(Output(text=item.output), item.input, expectation, style)
 
+        system, _ = judge_prompt(labelset.mode, style)
         request = Request(
             model=judge_model,
-            system=JUDGE_SYSTEM,
+            system=system,
             user=prompt,
-            max_tokens=JUDGE_MAX_TOKENS,
+            max_tokens=MAX_TOKENS[style],
             **_thinking(judge_effort),
         )
         try:
@@ -415,7 +421,7 @@ def judge_labelset(
         n_unparseable=unparseable,
         n_failed=failed,
         per_item=tuple(per_item),
-        judge_prompt=prompt_fingerprint(),
+        judge_prompt=prompt_fingerprint(labelset.mode, style),
         mode=labelset.mode,
         swapped=swap,
     )

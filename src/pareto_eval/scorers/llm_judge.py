@@ -29,6 +29,7 @@ harness refuses to build an operating point from them at all.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -39,9 +40,42 @@ from ..types import Output
 # the calibration layer demands an explicit weighting only when it matters.
 DEFAULT_LABELS: Mapping[str, float] = {"pass": 1.0, "fail": 0.0}
 
-JUDGE_SYSTEM = "You are a strict grader. Reply with one label and nothing else."
+TERSE, REASONED = "terse", "reasoned"
+STYLES = (TERSE, REASONED)
 
-PAIRWISE_TEMPLATE = """\
+# The label goes in [[double brackets]] so an explanation and a machine-readable
+# verdict can share one reply. Borrowed from FastChat's judge prompts, which
+# solved the same problem.
+VERDICT_MARKER = re.compile(r"\[\[(.+?)\]\]")
+
+_TERSE_SYSTEM = "You are a strict grader. Reply with one label and nothing else."
+
+# Naming the biases in the prompt is the cheapest mitigation there is, and we
+# measured 9-21 points of positional excess across four judges without it.
+_REASONED_SYSTEM = (
+    "You are an impartial judge. Reason briefly before deciding, then give a "
+    "verdict. Do not let the ORDER in which responses are shown influence you. "
+    "Do not let LENGTH influence you: a longer answer is not a better one. "
+    "Judge only against the rubric you are given."
+)
+
+_TERSE_ABSOLUTE = """\
+You are grading one response against a rubric. Apply the rubric exactly as
+written; do not add criteria of your own.
+
+RUBRIC
+{rubric}
+
+TASK GIVEN TO THE MODEL
+{task_input}
+
+RESPONSE TO GRADE
+{response}
+
+Reply with exactly one of these labels and nothing else: {labels}
+"""
+
+_TERSE_PAIRWISE = """\
 You are comparing two responses to the same task against a rubric. Apply the
 rubric exactly as written; do not add criteria of your own.
 
@@ -60,9 +94,9 @@ RESPONSE B
 Reply with exactly one of these labels and nothing else: {labels}
 """
 
-PROMPT_TEMPLATE = """\
-You are grading one response against a rubric. Apply the rubric exactly as
-written; do not add criteria of your own.
+_REASONED_ABSOLUTE = """\
+Grade one response against a rubric. Apply the rubric exactly as written; do
+not add criteria of your own.
 
 RUBRIC
 {rubric}
@@ -70,44 +104,75 @@ RUBRIC
 TASK GIVEN TO THE MODEL
 {task_input}
 
-RESPONSE TO GRADE
+[The Start of the Response]
 {response}
+[The End of the Response]
 
-Reply with exactly one of these labels and nothing else: {labels}
+First give two or three sentences comparing the response against each part of
+the rubric. Then, on its own final line, give your verdict as [[LABEL]] using
+exactly one of: {labels}
 """
 
+_REASONED_PAIRWISE = """\
+Compare two responses to the same task against a rubric. Apply the rubric
+exactly as written; do not add criteria of your own.
 
-def build_pairwise_prompt(
-    outputs: Sequence[str], task_input: str, expectation: Mapping[str, Any]
-) -> str:
-    """Ask which of two responses is better.
+RUBRIC
+{rubric}
 
-    A different question from the absolute prompt, and deliberately a different
-    template: a judge calibrated to score one answer against a rubric has not
-    been shown to choose well between two, and vice versa.
-    """
-    labels = labels_for(expectation)
-    a, b = (outputs + ("", ""))[:2]
-    return PAIRWISE_TEMPLATE.format(
-        rubric=expectation["rubric"].strip(),
-        task_input=task_input.strip(),
-        response_a=a.strip() or "(the model returned nothing)",
-        response_b=b.strip() or "(the model returned nothing)",
-        labels=", ".join(labels),
-    )
+TASK GIVEN TO BOTH MODELS
+{task_input}
+
+[The Start of Response A]
+{response_a}
+[The End of Response A]
+
+[The Start of Response B]
+{response_b}
+[The End of Response B]
+
+First give two or three sentences comparing the two against the rubric, saying
+what each does better. The order they appear in is arbitrary and must not
+affect your answer. Then, on its own final line, give your verdict as [[LABEL]]
+using exactly one of: {labels}
+"""
+
+# (mode, style) -> (system prompt, template)
+JUDGE_PROMPTS: Mapping[tuple[str, str], tuple[str, str]] = {
+    ("absolute", TERSE): (_TERSE_SYSTEM, _TERSE_ABSOLUTE),
+    ("absolute", REASONED): (_REASONED_SYSTEM, _REASONED_ABSOLUTE),
+    ("pairwise", TERSE): (_TERSE_SYSTEM, _TERSE_PAIRWISE),
+    ("pairwise", REASONED): (_REASONED_SYSTEM, _REASONED_PAIRWISE),
+}
+
+# A terse reply is one label; a reasoned one needs room to reason first.
+MAX_TOKENS = {TERSE: 64, REASONED: 640}
 
 
-def prompt_fingerprint() -> str:
+def judge_prompt(mode: str, style: str) -> tuple[str, str]:
+    try:
+        return JUDGE_PROMPTS[(mode, style)]
+    except KeyError:
+        raise ValueError(
+            f"no judge prompt for mode {mode!r} style {style!r}; "
+            f"styles are {list(STYLES)}"
+        ) from None
+
+
+def prompt_fingerprint(mode: str = "absolute", style: str = TERSE) -> str:
     """Identity of the grading instrument's wording.
 
-    The rubric is the suite's and is covered by the suite hash; this template
-    and system line are the harness's. Editing them changes every judgement
-    without changing anything a run currently records, which is the same
-    invisible corruption a stale price table produces -- so it is pinned and
-    compared.
+    The rubric is the suite's and is covered by the suite hash; the template and
+    system line are the harness's. Editing them changes every judgement without
+    changing anything a run otherwise records, which is the same invisible
+    corruption a stale price table produces -- so it is pinned and compared.
+
+    Only the prompt ACTUALLY USED is hashed. Hashing all of them together, as
+    this first did, meant adding a new style invalidated every existing
+    calibration including ones whose wording had not moved.
     """
-    material = PROMPT_TEMPLATE + PAIRWISE_TEMPLATE + JUDGE_SYSTEM
-    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:12]
+    system, template = judge_prompt(mode, style)
+    return hashlib.sha256((template + system).encode("utf-8")).hexdigest()[:12]
 
 
 class JudgeError(RuntimeError):
@@ -149,17 +214,44 @@ def validate(expectation: Mapping[str, Any]) -> None:
         )
 
 
-def build_prompt(output: Output, task_input: str, expectation: Mapping[str, Any]) -> str:
+def build_prompt(
+    output: Output, task_input: str, expectation: Mapping[str, Any], style: str = TERSE
+) -> str:
     labels = labels_for(expectation)
+    _, template = judge_prompt("absolute", style)
     response = output.text.strip()
     if output.tool_calls:
         rendered = ", ".join(f"{c.name}({dict(c.arguments)})" for c in output.tool_calls)
         calls = f"[tool calls: {rendered}]"
         response = f"{response}\n{calls}" if response else calls
-    return PROMPT_TEMPLATE.format(
+    return template.format(
         rubric=expectation["rubric"].strip(),
         task_input=task_input.strip(),
         response=response or "(the model returned nothing)",
+        labels=", ".join(labels),
+    )
+
+
+def build_pairwise_prompt(
+    outputs: Sequence[str],
+    task_input: str,
+    expectation: Mapping[str, Any],
+    style: str = TERSE,
+) -> str:
+    """Ask which of two responses is better.
+
+    A different question from the absolute prompt, and deliberately a different
+    template: a judge calibrated to score one answer against a rubric has not
+    been shown to choose well between two, and vice versa.
+    """
+    labels = labels_for(expectation)
+    _, template = judge_prompt("pairwise", style)
+    a, b = (tuple(outputs) + ("", ""))[:2]
+    return template.format(
+        rubric=expectation["rubric"].strip(),
+        task_input=task_input.strip(),
+        response_a=a.strip() or "(the model returned nothing)",
+        response_b=b.strip() or "(the model returned nothing)",
         labels=", ".join(labels),
     )
 
@@ -175,6 +267,14 @@ def parse_label(text: str, expectation: Mapping[str, Any]) -> str:
     """
     labels = labels_for(expectation)
     by_lower = {label.strip().lower(): label for label in labels}
+
+    # A reasoned reply mentions labels while explaining, so the bracketed
+    # verdict wins over anything in the prose. The last marker is the verdict.
+    markers = VERDICT_MARKER.findall(text)
+    if markers:
+        candidate = markers[-1].strip().strip(".:*_`\"' ").lower()
+        if candidate in by_lower:
+            return by_lower[candidate]
 
     for line in reversed([ln.strip() for ln in text.splitlines() if ln.strip()]):
         candidate = line.strip().strip(".:*_`\"' ").lower()
@@ -204,8 +304,12 @@ def deferred_reason() -> str:
 
 __all__ = [
     "DEFAULT_LABELS",
-    "JUDGE_SYSTEM",
-    "PAIRWISE_TEMPLATE",
+    "JUDGE_PROMPTS",
+    "MAX_TOKENS",
+    "REASONED",
+    "STYLES",
+    "TERSE",
+    "judge_prompt",
     "JudgeError",
     "prompt_fingerprint",
     "build_pairwise_prompt",
