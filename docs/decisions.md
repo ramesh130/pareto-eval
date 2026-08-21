@@ -122,8 +122,14 @@ makes the confusion impossible rather than merely discouraged.
   Pairwise is where it can be detected; absolute scoring cannot exercise it.
 - The human data is here. Multi-annotator preference sets run to tens of
   thousands of items where multi-annotator absolute-rating sets run to
-  hundreds. `nvidia/HelpSteer3` has 38,459 items with exactly three annotators
-  each, on an ordinal scale, CC-BY-4.0.
+  hundreds. `nvidia/HelpSteer3` has 38,459 items with three annotators each, on
+  an ordinal scale, CC-BY-4.0.
+
+  **Amended 2026-08-21:** that last point held up as a reason to build pairwise
+  judging and did not hold up as an endorsement of HelpSteer3 as a calibration
+  baseline — its released annotations are filtered for agreement. See decision
+  6. Pairwise judging stands on the first two reasons; the third bought us a
+  judge-comparison set and a position-bias fixture, not a baseline.
 
 **Position bias is measured, not averaged away.** Models favour a position as
 well as a response, and the annotators saw one fixed order, so agreement
@@ -171,3 +177,54 @@ unweighted, which is correct for nominal pass/fail.
 
 **Consequence:** the requirement is stamped on each judged row, not only in the
 manifest, so re-aggregating from disk still knows what the suite would accept.
+
+
+## 6. A label set declares how its annotations were produced, and a filtered one cannot be a baseline
+
+**2026-08-21.** Found while testing whether prompt design explained a bad
+calibration. It did not; the baseline did.
+
+Every judge measured against `nvidia/HelpSteer3` failed by twenty to fifty
+standard deviations, while agreeing with an annotator about **who won** roughly
+80% of the time — which is the figure the LLM-as-a-judge literature reports for
+good judges. Those two facts do not fit together, and the second is what sent us
+to check the humans rather than the judge.
+
+Across 597 items all three released annotators pick the same winner on **98.8%**
+of them, a human-human kappa of 0.980. The dataset card explains it:
+
+> Every sample was independently annotated by a minimum of three annotators and
+> up to five annotators... **We release only the three annotations that agree
+> with one another the most to remove outliers**
+
+Selection on the dependent variable. The annotations were collected
+independently; the released three were then chosen for agreeing. For training a
+reward model — what the set is for — dropping outliers is reasonable. For
+measuring how much annotators disagree it is fatal, because disagreement is
+exactly what was removed.
+
+**What it did.** `sigma_human` is the spread of the pairwise human-human
+kappas, so filtering collapsed it to 0.005. The human-like band was then about
+0.016 wide, unreachable before any judge ran, and everything outside it read as
+dozens of deviations away.
+
+**The decision.** A label set declares `annotations: independent |
+agreement-filtered | unknown`, and `pareto-eval calibrate` refuses to build a
+baseline from anything but `independent`. `unknown` is the default and is not
+treated as a synonym for fine — an unattributed set is one whose provenance
+nobody checked, which is the state this whole episode began in.
+
+**Consequences:**
+
+- HelpSteer3 keeps its other uses. Comparing judges against each other and
+  measuring position bias both work on filtered data, because neither needs
+  sigma. Only the baseline is refused.
+- Judge's Verdict is marked `independent`: pairwise kappas of 0.458, 0.606 and
+  0.515 look like real annotators disagreeing.
+- The z-score problem parked earlier was half data and half statistic. That
+  half is closed. What remains is the small-sample half, where too few items
+  inflate the same sigma with noise.
+- A correction worth keeping: the earlier record blamed the z-score's
+  magnitude. Had the "80% on who won" figure not contradicted the verdict, the
+  fix would have been to weaken a gate that was working correctly against a
+  standard built to be unreachable.
