@@ -169,3 +169,50 @@ def test_the_example_suite_uses_every_scorer_and_all_of_them_are_built(tmp_path)
     suite = load_suite(REPO / "suites" / "example")
     assert suite.unimplemented_scorers() == []
     assert {t.scorer for t in suite.tasks} == {"exact_match", "tool_call", "llm_judge"}
+
+
+# --- the judge requirement ---------------------------------------------------
+
+
+def test_a_suite_can_declare_which_calibration_it_accepts(tmp_path):
+    judge = {"judge": {"labelset": "our-rubrics-v1", "weights": "quadratic"}}
+    suite = load_suite(write_suite(tmp_path, judge))
+    assert suite.judge.labelset == "our-rubrics-v1"
+    assert suite.judge.weights == "quadratic"
+
+
+def test_omitting_the_weighting_accepts_any(tmp_path):
+    suite = load_suite(write_suite(tmp_path, {"judge": {"labelset": "x"}}))
+    assert suite.judge.weights is None
+    assert "any weighting" in suite.judge.describe()
+
+
+def test_weights_none_is_a_choice_not_an_absence(tmp_path):
+    """Unweighted is correct for nominal pass/fail, so it has to be sayable."""
+    suite = load_suite(write_suite(tmp_path, {"judge": {"labelset": "x", "weights": "none"}}))
+    assert suite.judge.weights is None
+
+
+def test_an_invalid_weighting_is_rejected_at_load(tmp_path):
+    with pytest.raises(ValueError, match="judge weights 'cubic'"):
+        load_suite(write_suite(tmp_path, {"judge": {"labelset": "x", "weights": "cubic"}}))
+
+
+def test_a_judge_block_without_a_labelset_is_rejected(tmp_path):
+    with pytest.raises(ValueError, match="'labelset'"):
+        load_suite(write_suite(tmp_path, {"judge": {"weights": "linear"}}))
+
+
+def test_an_unknown_judge_key_is_rejected(tmp_path):
+    with pytest.raises(ValueError, match=r"unknown key\(s\) in 'judge'"):
+        load_suite(write_suite(tmp_path, {"judge": {"labelset": "x", "model": "claude-opus-5"}}))
+
+
+def test_a_suite_without_a_judge_block_still_loads(tmp_path):
+    """Only turning judge scores into an operating point needs the
+    declaration; running and judging to inspect the labels does not."""
+    assert load_suite(write_suite(tmp_path)).judge is None
+
+
+def test_the_example_suite_declares_its_judge_requirement():
+    assert load_suite(REPO / "suites" / "example").judge.labelset == "our-rubrics-v1"

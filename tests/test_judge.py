@@ -31,6 +31,7 @@ def judge_suite(tmp_path, labels=None):
     (tmp_path / "tasks.yaml").write_text(
         yaml.safe_dump({
             "suite": "t", "version": 1, "defaults": {"max_tokens": 64},
+            "judge": {"labelset": "demo", "weights": "quadratic"},
             "variants": [{"id": "v", "model": "claude-sonnet-5", "prompt": "prompts/p.md"}],
             "tasks": [task],
         }),
@@ -275,3 +276,52 @@ def test_the_judge_prompt_pin_is_recorded_on_every_judgement(tmp_path):
     judgements = judge_run(run.directory, suite, list(run.results), answering("pass"),
                            judge_model=JUDGE_MODEL)
     assert judgements[0].judge_prompt == prompt_fingerprint()
+
+
+def test_a_suite_that_declares_no_judge_requirement_gets_no_point(tmp_path):
+    """Matching the judge model proves the same instrument was used; it says
+    nothing about whether it was ever validated for this kind of task."""
+    (tmp_path / "s" / "prompts").mkdir(parents=True)
+    (tmp_path / "s" / "prompts" / "p.md").write_text("be terse", encoding="utf-8")
+    (tmp_path / "s" / "tasks.yaml").write_text(
+        yaml.safe_dump({
+            "suite": "t", "version": 1, "defaults": {"max_tokens": 64},
+            "variants": [{"id": "v", "model": "claude-sonnet-5", "prompt": "prompts/p.md"}],
+            "tasks": [{"id": "capital", "input": "capital of Australia?",
+                       "scorer": "llm_judge", "rubric": RUBRIC}],
+        }),
+        encoding="utf-8",
+    )
+    suite = load_suite(tmp_path / "s")
+    run = run_suite(suite, answering("Canberra"), out_dir=tmp_path / "runs")
+    js = judge_run(run.directory, suite, list(run.results), answering("pass"),
+                   judge_model=JUDGE_MODEL)
+
+    with pytest.raises(ValueError, match="declares no `judge:` requirement"):
+        aggregate_all(apply_judgements(list(run.results), js),
+                      calibration=passing_calibration())
+
+
+def test_a_calibration_from_another_labelset_is_refused(tmp_path):
+    """Agreement on one kind of task is not agreement on another."""
+    elsewhere = record(Verdict.HUMAN_LIKE, 0.9, "ok")
+    object.__setattr__(elsewhere, "labelset", "somebody-elses-domain")
+
+    with pytest.raises(ValueError, match="measured on 'somebody-elses-domain'"):
+        aggregate_all(judged(tmp_path), calibration=elsewhere)
+
+
+def test_a_calibration_with_the_wrong_weighting_is_refused(tmp_path):
+    """The weighting flips the verdict on identical data, so the two are not
+    interchangeable."""
+    linear = record(Verdict.HUMAN_LIKE, 0.9, "ok")
+    object.__setattr__(linear, "weights", "linear")
+
+    with pytest.raises(ValueError, match="requires the judge calibrated with weights"):
+        aggregate_all(judged(tmp_path), calibration=linear)
+
+
+def test_the_requirement_travels_on_the_row_not_just_the_manifest(tmp_path):
+    """Re-aggregating from disk has to know what the suite would accept."""
+    merged = judged(tmp_path)
+    assert merged[0].meta["judge_requires"] == {"labelset": "demo", "weights": "quadratic"}

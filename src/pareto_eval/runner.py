@@ -212,6 +212,17 @@ def run_suite(
                     "provider": vendors[variant.model],
                     "scorer": task.scorer,
                     "pending_scorer": task.scorer if deferred else None,
+                    # Stamped on the row, not just the manifest, so
+                    # re-aggregating from disk still knows what calibration
+                    # this suite will accept.
+                    "judge_requires": (
+                        {
+                            "labelset": suite.judge.labelset,
+                            "weights": suite.judge.weights,
+                        }
+                        if deferred and suite.judge
+                        else None
+                    ),
                     "effort": variant.effort,
                     "thinking": variant.thinking,
                     "max_tokens": variant.max_tokens,
@@ -438,6 +449,11 @@ def _build_manifest(
             if name in {vendors[v.model] for v in variants}
         ],
         "aggregation": dict(AGGREGATION),
+        "judge_requires": (
+            {"labelset": suite.judge.labelset, "weights": suite.judge.weights}
+            if suite.judge
+            else None
+        ),
         "warmup": {
             "per_provider_calls": 1,
             "max_tokens": WARMUP_MAX_TOKENS,

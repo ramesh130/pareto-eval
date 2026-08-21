@@ -31,6 +31,7 @@ from typing import Any
 
 import yaml
 
+from .kappa import WEIGHTINGS
 from .params import describe, is_nondeterministic, validate_params
 from .scorers import spec_for
 from .types import ToolSpec
@@ -90,6 +91,24 @@ class Task:
 
 
 @dataclass(frozen=True)
+class JudgeRequirement:
+    """Which calibration a suite will accept for its judge.
+
+    A calibration is measured on one label set, in one mode, with one ordinal
+    weighting. Recording that made it auditable; declaring it here makes it
+    enforceable, so a judge calibrated on somebody else's domain cannot quietly
+    license scores on this suite's rubrics.
+    """
+
+    labelset: str
+    weights: str | None = None
+
+    def describe(self) -> str:
+        weights = self.weights or "any weighting"
+        return f"calibrated on {self.labelset!r} ({weights})"
+
+
+@dataclass(frozen=True)
 class Suite:
     name: str
     version: int
@@ -98,6 +117,7 @@ class Suite:
     variants: tuple[Variant, ...]
     tasks: tuple[Task, ...]
     tools: tuple[ToolSpec, ...] = ()
+    judge: JudgeRequirement | None = None
 
     @property
     def fingerprint(self) -> str:
@@ -137,6 +157,7 @@ def load_suite(path: str | Path) -> Suite:
     defaults = _parse_defaults(raw.get("defaults"), tasks_file)
     variants = _parse_variants(raw.get("variants"), defaults, suite_dir, tasks_file)
     tools = _parse_tools(raw.get("tools"), tasks_file)
+    judge = _parse_judge(raw.get("judge"), tasks_file)
     tasks = _parse_tasks(raw.get("tasks"), tasks_file)
     _reject_undeclared_tools(tasks, tools, tasks_file)
 
@@ -148,6 +169,7 @@ def load_suite(path: str | Path) -> Suite:
         variants=variants,
         tasks=tasks,
         tools=tools,
+        judge=judge,
     )
 
 
@@ -177,6 +199,26 @@ def _content_hash(raw_bytes: bytes, variants: Sequence[Variant]) -> str:
         digest.update(b"\0")
         digest.update(variant.prompt.encode("utf-8"))
     return digest.hexdigest()
+
+
+def _parse_judge(raw: Any, origin: Path) -> JudgeRequirement | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError(f"{origin}: 'judge' must be a mapping, got {type(raw).__name__}")
+
+    unknown = sorted(set(raw) - {"labelset", "weights"})
+    if unknown:
+        raise ValueError(f"{origin}: unknown key(s) in 'judge': {unknown}")
+
+    labelset = _require_str(raw, "labelset", origin, context="'judge'")
+    weights = raw.get("weights")
+    if weights is not None and weights not in ("none", *WEIGHTINGS):
+        raise ValueError(
+            f"{origin}: judge weights {weights!r} must be one of "
+            f"{['none', *WEIGHTINGS]}, or omitted to accept any"
+        )
+    return JudgeRequirement(labelset=labelset, weights=None if weights == "none" else weights)
 
 
 def _parse_tools(raw: Any, origin: Path) -> tuple[ToolSpec, ...]:

@@ -267,6 +267,8 @@ def _reject_foreign_calibration(
             "other; re-calibrate against the judge that actually scored these rows."
         )
 
+    _reject_wrong_labelset(results, variant_id, calibration)
+
     pinned = getattr(calibration, "judge_prompt", "") or ""
     used = sorted({r.meta.get("judge_prompt", "") for r in results if r.meta.get("judged_by")})
     if pinned and used and used != [pinned]:
@@ -275,6 +277,47 @@ def _reject_foreign_calibration(
             f"measured prompt {pinned!r}. The grading instrument's wording changed "
             "between calibrating and judging, so the calibration does not describe "
             "these scores."
+        )
+
+
+def _reject_wrong_labelset(
+    results: Sequence[RunResult], variant_id: str, calibration: Any
+) -> None:
+    """A calibration measured on one domain does not license another.
+
+    Matching the judge model proves the same instrument was used; it says
+    nothing about whether that instrument was ever validated for THIS kind of
+    work. A judge calibrated to choose between code answers has not been shown
+    to grade a changelog summary for jargon, and until the suite says what it
+    requires there is nothing to compare against -- so a suite whose quality
+    depends on a judge has to declare it.
+    """
+    required = next(
+        (r.meta["judge_requires"] for r in results if r.meta.get("judge_requires")), None
+    )
+    if required is None:
+        raise ValueError(
+            f"variant {variant_id!r} has judge-scored rows, but the suite declares no "
+            "`judge:` requirement. Matching the judge model proves the same instrument "
+            "was used and not that it was ever validated for this kind of task. Add:\n"
+            "    judge:\n      labelset: <the label set its calibration was measured on>"
+        )
+
+    measured = getattr(calibration, "labelset", None)
+    if measured != required["labelset"]:
+        raise ValueError(
+            f"variant {variant_id!r} needs a judge calibrated on "
+            f"{required['labelset']!r}, but this calibration was measured on "
+            f"{measured!r}. Agreement on one kind of task is not agreement on another."
+        )
+
+    wanted = required.get("weights")
+    used = getattr(calibration, "weights", None)
+    if wanted is not None and wanted != used:
+        raise ValueError(
+            f"variant {variant_id!r} requires the judge calibrated with weights "
+            f"{wanted!r}, but this calibration used {used!r}. The weighting changes the "
+            "verdict on identical data, so the two are not interchangeable."
         )
 
 

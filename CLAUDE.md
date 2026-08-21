@@ -156,6 +156,13 @@ for pluggability.
   and reports the flip rate; averaging the two orders would hide the bias
   inside a steadier-looking number. A pairwise label set declares a `mirror`
   map for this, and mirroring twice must return the original.
+- **A suite declares which calibration it accepts (`judge: labelset:`).**
+  Matching the judge model only proves the same instrument was used; it says
+  nothing about whether that instrument was validated for THIS kind of task.
+  `aggregate()` refuses judge-scored rows from a suite that declares nothing,
+  and refuses a calibration measured on another label set or with a different
+  weighting. Running and judging to inspect labels still work without it --
+  only turning judgements into an operating point needs the declaration.
 - **A calibration licenses the judge it measured, and no other.**
   `aggregate()` refuses a calibration whose `judge_model` differs from the rows'
   `judged_by`, refuses one carrying no provenance at all, and refuses one whose

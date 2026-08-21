@@ -44,6 +44,14 @@ variants:
     params:
       temperature: 0.8
 
+# A suite whose quality depends on a judge must say which calibration it will
+# accept. Matching the judge model only proves the same instrument was used; it
+# says nothing about whether that instrument was ever validated for this kind of
+# task. Omit `weights` to accept any ordinal weighting.
+judge:
+  labelset: our-rubrics-v1
+  weights: quadratic
+
 # Tools are suite-level: every task sees the same set. A task expecting a tool
 # that is not declared here is rejected at load, since the model would never be
 # told the tool exists and the task could only ever score 0.

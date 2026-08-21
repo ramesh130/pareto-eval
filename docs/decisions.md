@@ -138,3 +138,36 @@ whether a latency domination was real.
 A label set therefore declares a `mirror` map -- what each label becomes when
 the responses swap -- and mirroring twice must return the original, which is
 what makes it a swap rather than an arbitrary relabelling.
+
+
+## 5. A suite declares which calibration it will accept
+
+**2026-08-21.**
+
+`aggregate()` already refused a calibration whose judge model or judge prompt
+differed from the rows'. Both check that the same INSTRUMENT was used. Neither
+checks that the instrument was ever validated for the work in hand: a judge
+calibrated to choose between code answers could license scores on a suite
+grading changelog summaries for jargon, and the gate would pass.
+
+The reason it went unchecked was structural rather than an oversight -- a run
+had nothing to compare against, because a suite never said what it needed. So
+suites now say it:
+
+    judge:
+      labelset: our-rubrics-v1
+      weights: quadratic
+
+**Enforced at the gate, not at load.** A suite with judge tasks and no `judge:`
+block still runs and still judges, so labels can be produced and inspected
+before any calibration exists. Only turning judgements into an operating point
+requires the declaration, which is where licensing actually happens.
+
+**Weights are part of it** because the weighting flips the verdict on identical
+data -- measured, not assumed: the same 200 items and judge labels gave
+human-like under unweighted and linear, and super-consistent under quadratic.
+Omitting `weights` accepts any; `weights: none` is a positive choice of
+unweighted, which is correct for nominal pass/fail.
+
+**Consequence:** the requirement is stamped on each judged row, not only in the
+manifest, so re-aggregating from disk still knows what the suite would accept.
