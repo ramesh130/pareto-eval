@@ -173,3 +173,44 @@ def test_the_helpsteer3_set_is_pairwise_with_three_raters():
     assert ls.is_pairwise and len(ls.raters) == 3
     assert ls.scale == ("A3", "A2", "A1", "B1", "B2", "B3")
     assert ls.mirror["A3"] == "B3"
+
+
+# --- judge effort and failing fast -------------------------------------------
+
+
+def test_the_judge_asks_for_no_thinking_by_default():
+    provider = scripted(["A"] * 6)
+    judge_labelset(make(), provider, judge_model="claude-haiku-4-5")
+    assert provider.requests[0].thinking is False
+    assert provider.requests[0].effort is None
+
+
+def test_an_explicit_judge_effort_is_passed_through():
+    """Not every reasoning model accepts effort "none", and substituting a
+    different one silently would change what the calibration measured."""
+    provider = scripted(["A"] * 6)
+    judge_labelset(make(), provider, judge_model="claude-haiku-4-5", judge_effort="minimal")
+    assert provider.requests[0].thinking is True
+    assert provider.requests[0].effort == "minimal"
+
+
+def test_repeated_failures_stop_the_pass_instead_of_burning_the_whole_set():
+    """One thing wrong with every request, not bad luck. gpt-5-mini rejecting
+    effort "none" cost 199 identical 400s before this existed."""
+    provider = FakeProvider(lambda r: FakeReply(text="", error="400 unsupported value"))
+    with pytest.raises(ValueError, match="failed 5 calls in a row"):
+        judge_labelset(make(rows_=rows(30)), provider, judge_model="claude-haiku-4-5")
+    assert len(provider.requests) == 5
+
+
+def test_an_occasional_failure_does_not_stop_the_pass():
+    calls = {"n": 0}
+
+    def flaky(request):
+        calls["n"] += 1
+        if calls["n"] % 4 == 0:
+            return FakeReply(text="", error="529 overloaded")
+        return FakeReply(text="A")
+
+    graded = judge_labelset(make(), FakeProvider(flaky), judge_model="claude-haiku-4-5")
+    assert graded.n_failed > 0 and graded.n_items > 0

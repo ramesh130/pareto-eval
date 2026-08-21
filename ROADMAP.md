@@ -256,6 +256,43 @@ is what should decide, not model size.
 Known, measured, and deliberately not yet fixed -- these want a better answer
 than the obvious one.
 
+### Measured: a better judge does not rescue the gate
+
+Four judges over the same 199 items, both orders, ~$1.25 all in. Human baseline
+kappa 0.913 +/- 0.012 (quadratic), so human-like needs kappa in 0.901-0.925.
+
+| judge | kappa | r | z | flip rate | position excess | verdict |
+|---|---|---|---|---|---|---|
+| gpt-5.6-terra | 0.677 | 0.695 | -19.6 | 47.7% | +9.0% | below baseline |
+| gpt-5.6-luna | 0.661 | 0.673 | -20.9 | 49.7% | +21.1% | below baseline |
+| gpt-5-mini | 0.645 | 0.645 | -22.3 | 50.3% | +14.6% | below baseline |
+| gpt-5.4-mini | 0.430 | 0.466 | -40.1 | 53.8% | **-30.7%** | below baseline |
+
+Three findings.
+
+**Model quality barely moves kappa.** gpt-5.6-terra costs ten times luna and
+buys 0.016 of kappa. The gap to the human band is 0.22, so no available model
+closes it and the verdict never changes.
+
+**Price does not predict judge quality.** gpt-5.4-mini is dearer than luna and
+much worse, and its position bias runs the OTHER way -- it favours the second
+response by 31 points where the others favour the first. The paper's finding
+that its best judges were mid-sized reproduces here on our own numbers.
+
+**Position bias survives better models.** The best judge still flips on 47.7%
+of items and carries 9 points of positional excess. It is reduced, not solved.
+
+### Weighting interacts with the number of labels
+
+Worth knowing before reading any weighted kappa. Quadratic weighting counts
+adjacent labels as near-agreement, and how near depends on how many labels
+there are: on a 3-point scale adjacent counts 0.75, on a 6-point scale 0.96.
+So "quadratic" is far more generous on HelpSteer3's six-point preference scale
+than on TechQA's three-point one, and the same human annotators read as
+kappa 0.585 unweighted and 0.899 quadratic on identical labels. Neither is
+wrong; they answer different questions, and a baseline quoted without its
+weighting and its scale length says less than it appears to.
+
 ### The z-score's magnitude is not interpretable, in either direction
 
 Two data sets, two opposite failures of the same statistic. `sigma_human` is

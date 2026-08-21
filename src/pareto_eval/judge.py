@@ -51,6 +51,13 @@ JUDGEMENTS_FILE = "judgements.jsonl"
 # to parse -- which is the correct outcome, not a loss.
 JUDGE_MAX_TOKENS = 64
 
+# Stop after this many calls in a row fail. A judge that cannot answer the
+# first handful will not answer the next five hundred, and the failure is
+# almost always one thing wrong with every request rather than bad luck --
+# gpt-5-mini rejecting reasoning effort "none" cost 199 identical 400s before
+# this existed.
+CONSECUTIVE_FAILURE_LIMIT = 5
+
 
 @dataclass(frozen=True)
 class Judgement:
@@ -76,6 +83,7 @@ def judge_run(
     provider: Provider,
     *,
     judge_model: str,
+    judge_effort: str | None = None,
     price_tables: Mapping[str, PriceTable] | None = None,
     run_date: date | None = None,
 ) -> list[Judgement]:
@@ -102,21 +110,24 @@ def judge_run(
                 f"{suite.fingerprint}. The run and the suite have diverged; re-run rather "
                 "than judging rows the suite no longer describes."
             )
-        judgement = _judge_one(row, task, provider, judge_model, price)
+        judgement = _judge_one(row, task, provider, judge_model, price, judge_effort)
         _append(path, judgement)
         judgements.append(judgement)
 
     return judgements
 
 
-def _judge_one(row: RunResult, task: Task, provider: Provider, model: str, price: Any) -> Judgement:
+def _judge_one(
+    row: RunResult, task: Task, provider: Provider, model: str, price: Any,
+    effort: str | None = None,
+) -> Judgement:
     prompt = build_prompt(_output_of(row), task.input, task.expectation)
     request = Request(
         model=model,
         system=JUDGE_SYSTEM,
         user=prompt,
         max_tokens=JUDGE_MAX_TOKENS,
-        thinking=False,
+        **_thinking(effort),
     )
 
     try:
@@ -291,6 +302,7 @@ def judge_labelset(
     provider: Provider,
     *,
     judge_model: str,
+    judge_effort: str | None = None,
     price_tables: Mapping[str, PriceTable] | None = None,
     run_date: date | None = None,
     record_path: str | Path | None = None,
@@ -321,7 +333,7 @@ def judge_labelset(
     judge_labels: list[str] = []
     per_item: list[ItemJudgement] = []
     spend = 0.0
-    unparseable = failed = 0
+    unparseable = failed = consecutive = 0
 
     # Written as they land, for the same reason run rows are: the calls cost
     # money, and re-analysing what was already paid for should be free.
@@ -348,14 +360,21 @@ def judge_labelset(
             system=JUDGE_SYSTEM,
             user=prompt,
             max_tokens=JUDGE_MAX_TOKENS,
-            thinking=False,
+            **_thinking(judge_effort),
         )
         try:
             completion = provider.complete(request)
         except ProviderError as exc:
             failed += 1
+            consecutive += 1
             keep(ItemJudgement(item.item_id, None, 0.0, 0.0, 0, 0, error=str(exc)))
+            if consecutive >= CONSECUTIVE_FAILURE_LIMIT:
+                raise ValueError(
+                    f"the judge failed {consecutive} calls in a row, so this is one thing "
+                    f"wrong with every request rather than bad luck: {exc}"
+                ) from exc
             continue
+        consecutive = 0
 
         cost = price.cost_usd(
             tokens_in=completion.tokens_in,
@@ -440,3 +459,14 @@ def position_bias(
         "consistent": consistent,
         "flip_rate": 1.0 - consistent / len(pairs),
     }
+
+
+def _thinking(effort: str | None) -> dict[str, Any]:
+    """How the judge's reasoning is asked for.
+
+    No effort means thinking off, which the OpenAI provider expresses as effort
+    "none" -- and not every reasoning model accepts that value, so it is
+    overridable rather than assumed. Substituting a different effort silently
+    would change what the calibration measured.
+    """
+    return {"thinking": False} if effort is None else {"thinking": True, "effort": effort}

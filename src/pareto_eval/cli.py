@@ -146,6 +146,13 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     cal.add_argument("--out", default="calibration.json", help="where to write the record")
+    cal.add_argument(
+        "--judge-effort",
+        help=(
+            "reasoning effort for the judge. Omitted means thinking off, which "
+            "some reasoning models reject -- gpt-5-mini wants minimal/low/medium/high"
+        ),
+    )
     cal.add_argument("--env-file", default=DEFAULT_ENV_FILE, help="see `run --env-file`")
 
     judge = sub.add_parser(
@@ -269,6 +276,7 @@ def _calibrate(args: argparse.Namespace) -> int:
         labelset,
         _provider_for_model(args.judge_model),
         judge_model=args.judge_model,
+        judge_effort=args.judge_effort,
         record_path=labels_path,
     )
     screen = correlation_screen(
@@ -310,6 +318,7 @@ def _calibrate(args: argparse.Namespace) -> int:
             labelset,
             _provider_for_model(args.judge_model),
             judge_model=args.judge_model,
+            judge_effort=args.judge_effort,
             record_path=Path(args.out).with_suffix(".swapped.jsonl"),
             swap=True,
         )
@@ -380,7 +389,8 @@ def _judge(args: argparse.Namespace) -> int:
     provider = _provider_for_model(args.judge_model)
     results = read_results(directory)
     judgements = judge_run(
-        directory, suite, results, provider, judge_model=args.judge_model
+        directory, suite, results, provider, judge_model=args.judge_model,
+        judge_effort=args.judge_effort,
     )
 
     print(f"suite   {suite.fingerprint}")
