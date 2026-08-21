@@ -325,3 +325,21 @@ def test_the_requirement_travels_on_the_row_not_just_the_manifest(tmp_path):
     """Re-aggregating from disk has to know what the suite would accept."""
     merged = judged(tmp_path)
     assert merged[0].meta["judge_requires"] == {"labelset": "demo", "weights": "quadratic"}
+
+
+def test_the_verdict_is_stamped_onto_the_point_it_licensed(tmp_path):
+    """Leaving it in calibration.json meant the report had nothing to show."""
+    points = aggregate_all(judged(tmp_path), calibration=passing_calibration())
+    assert points[0].meta["judge_verdict"] == "human_like"
+    assert points[0].meta["judge_labelset"] == "demo"
+    assert points[0].meta["judge_calibration_degraded"] is False
+
+
+def test_a_super_consistent_verdict_still_yields_a_point_and_says_so(tmp_path):
+    """It is neither a pass nor a failure; the harness reports and does not
+    decide which reading is right."""
+    flagged = record(Verdict.SUPER_CONSISTENT, 0.95,
+                     "agrees more than the humans agree with each other.")
+    points = aggregate_all(judged(tmp_path), calibration=flagged)
+    assert points[0].values["quality"] == 1.0
+    assert points[0].meta["judge_verdict"] == "super_consistent"

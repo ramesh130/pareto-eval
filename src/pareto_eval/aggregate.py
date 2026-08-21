@@ -128,6 +128,12 @@ def aggregate(
             "tokens_in": sum(r.tokens_in for r in results),
             "tokens_out": sum(r.tokens_out for r in results),
             "warmup_rows_excluded": warmups,
+            # The verdict travels with the numbers it licensed. Leaving it in
+            # calibration.json meant a reader of a frontier could not tell a
+            # judge that behaves like a typical annotator from one flagged as
+            # possibly over-consistent -- which is the distinction the
+            # three-valued verdict exists to preserve.
+            **_calibration_meta(results, calibration),
             **(meta or {}),
         },
     )
@@ -192,6 +198,23 @@ def _reject_errors(results: Sequence[RunResult], variant_id: str) -> None:
             "Refusing to aggregate -- an errored task is not a zero score, and the "
             "raw rows are already on disk, so re-run only what failed."
         )
+
+
+def _calibration_meta(
+    results: Sequence[RunResult], calibration: Any
+) -> dict[str, Any]:
+    """What licensed this point's quality, for the report to say out loud."""
+    if calibration is None or not any(r.meta.get("judged_by") for r in results):
+        return {}
+    verdict = getattr(calibration, "verdict", None)
+    return {
+        "judge_verdict": getattr(verdict, "value", None),
+        "judge_verdict_reason": getattr(calibration, "reason", ""),
+        "judge_calibration_degraded": bool(
+            getattr(getattr(calibration, "result", calibration), "degraded", False)
+        ),
+        "judge_labelset": getattr(calibration, "labelset", None),
+    }
 
 
 def _reject_unscored(results: Sequence[RunResult], variant_id: str) -> None:

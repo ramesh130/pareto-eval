@@ -201,6 +201,11 @@ for pluggability.
   on the judgement and in `meta["judge_cost_usd"]`, and deliberately never
   added to the row's `cost_usd` -- charging a variant for the thing measuring
   it is the same error as charging it for the warm-up call.
+- **The judge's verdict travels onto the operating point and into the
+  report.** Non-negotiable #3 requires super-consistency to be reported WITH
+  the flag; the flag lived only in calibration.json, so a reader of a frontier
+  could not tell a typical judge from one that may be flattening ambiguity.
+  `aggregate()` stamps `judge_verdict` and the report says it.
 - **`aggregate()` refuses judge-scored rows without a passing calibration**,
   and refuses `score=None` rows outright. An unscored row is not a zero: it
   means nobody has looked yet. This is what makes the kappa gate load-bearing

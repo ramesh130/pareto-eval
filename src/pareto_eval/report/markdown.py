@@ -182,10 +182,7 @@ def _caveats(points: Sequence[OperatingPoint], meta: Mapping[str, Any]) -> list[
         )
     judged = sorted({p.meta.get("judged_by") for p in points if p.meta.get("judged_by")})
     if judged:
-        out.append(
-            f"- quality came from judge(s) {_join(judged)}, whose calibration was "
-            "checked before these scores were reported."
-        )
+        out += _judge_provenance(judged, points)
         out += _conflict_of_interest(judged, points, meta)
     out.append(
         "- **A domination resting only on latency may not be real.** Variants run "
@@ -193,6 +190,48 @@ def _caveats(points: Sequence[OperatingPoint], meta: Mapping[str, Any]) -> list[
         "see ROADMAP “Parked”."
     )
     return [*out, ""]
+
+
+def _judge_provenance(
+    judged: Sequence[str], points: Sequence[OperatingPoint]
+) -> list[str]:
+    """Say which verdict licensed these scores, not merely that one did.
+
+    `super_consistent` is the reason this exists. A judge agreeing with humans
+    MORE than they agree with each other may be flattening ambiguity they
+    legitimately disagree about, and the harness reports that rather than
+    resolving it -- which it cannot do if the flag never leaves calibration.json.
+    """
+    first = next((p for p in points if p.meta.get("judge_verdict")), None)
+    if first is None:
+        return [
+            f"- quality came from judge(s) {_join(judged)}, whose calibration was "
+            "checked before these scores were reported."
+        ]
+
+    verdict = first.meta["judge_verdict"]
+    labelset = first.meta.get("judge_labelset")
+    where = f" on `{labelset}`" if labelset else ""
+    out = [
+        f"- quality came from judge(s) {_join(judged)}, calibrated{where} with the "
+        f"verdict **{verdict}**."
+    ]
+
+    if verdict == "super_consistent":
+        out.append(
+            "- **The judge agrees with the humans more than they agree with each "
+            "other.** That may be sharper judgement, or it may be flattening "
+            "ambiguity those humans legitimately disagree about — the literature "
+            "does not settle it and neither does this harness. Quality here is "
+            "reported with that flag attached, not endorsed by it."
+        )
+    if first.meta.get("judge_calibration_degraded"):
+        out.append(
+            "- **The calibration is degraded**: too few raters to measure a human "
+            "baseline, so it fell back to an absolute floor. That floor is a "
+            "convention rather than a measurement."
+        )
+    return out
 
 
 def _conflict_of_interest(

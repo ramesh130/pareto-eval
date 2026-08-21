@@ -246,3 +246,40 @@ def test_an_unpriced_judge_model_does_not_break_the_report():
     points = [op("a", 0.9, 1.0, 100, judged_by="some-local-model")]
     manifest = {"variants": [{"id": "a", "model": "claude-sonnet-5"}]}
     assert "shares a vendor" not in render_report(points, manifest=manifest)
+
+
+# --- the judge verdict reaches the reader ------------------------------------
+
+
+def judged_point(verdict, **extra):
+    return op("v", 0.9, 1.0, 100, judged_by="claude-haiku-4-5",
+              judge_verdict=verdict, judge_labelset="our-rubrics-v1", **extra)
+
+
+def test_the_verdict_that_licensed_the_quality_is_named():
+    report = render_report([judged_point("human_like")])
+    assert "verdict **human_like**" in report
+    assert "our-rubrics-v1" in report
+
+
+def test_super_consistency_is_flagged_beside_the_numbers_it_qualifies():
+    """Non-negotiable #3: report the scores AND the flag. The flag living only
+    in calibration.json meant a reader of a frontier could not tell a typical
+    judge from one that may be flattening ambiguity."""
+    report = render_report([judged_point("super_consistent")])
+    assert "more than they agree with each other" in report
+    assert "not endorsed by it" in report
+
+
+def test_a_human_like_verdict_carries_no_such_flag():
+    assert "flattening" not in render_report([judged_point("human_like")])
+
+
+def test_a_degraded_calibration_says_the_floor_is_a_convention():
+    report = render_report([judged_point("meets_floor", judge_calibration_degraded=True)])
+    assert "calibration is degraded" in report
+    assert "convention rather than a measurement" in report
+
+
+def test_an_unjudged_run_says_nothing_about_verdicts():
+    assert "verdict" not in render_report(POINTS)
