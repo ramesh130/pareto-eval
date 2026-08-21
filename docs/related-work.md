@@ -127,6 +127,35 @@ derived by hand instead. An answer you can derive is a better anchor than one
 you can only cite -- which is the same argument this project makes about judge
 scores, turned on a published figure.
 
+#### The code claim checks out; the data is the binding constraint
+
+Checked 2026-08-21, because it would be easy to read the above as an accusation
+and it is not one. The paper says:
+
+> The complete LLM Judge Evaluation Code is open-sourced at
+> github.com/nvidia/judges-verdict, including scripts for fetching DC767 and
+> Coral source data and evaluating LLM judges on the full dataset (1,994
+> samples).
+
+That is accurate. `scripts/data_prep.py` does fetch the DC767 and CORAL source
+data and assemble the full 1,994-item evaluation set, and
+`llm_judge_benchmark/scoring/llm_judge_scoring.py` does run judges over it.
+
+What the repository does not contain is the analysis that turns judge scores
+into the paper's results: across all eight Python files there is no mention of
+kappa, Cohen, Fleiss, Krippendorff, z-score, baseline or Tier. Its scoring
+module says as much in its own docstring -- it "produces judge scores that can
+be consumed by correlation analysis", and the correlation analysis lives
+elsewhere. "Evaluation code" means code that runs the evaluation, and it does;
+the word "complete" is what would lead a reader to expect more.
+
+**The missing code is the lesser problem.** The statistics are reimplementable
+in an afternoon -- this project reimplemented them. The annotations for 1,794
+of the 1,994 items are not recoverable at any effort. So even with every line
+of their analysis code, 0.801 could not be reproduced from public artifacts.
+The data is what binds, and running their pipeline would not produce a z-score
+at all: it produces judge scores.
+
 ### Our first live calibration against their labels
 
 `gpt-5.6-luna` judging all 200 released items on 2026-08-20, graded against the
