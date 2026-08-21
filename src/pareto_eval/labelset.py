@@ -45,6 +45,13 @@ from typing import Any
 ABSOLUTE, PAIRWISE = "absolute", "pairwise"
 MODES = (ABSOLUTE, PAIRWISE)
 
+# How the released annotations came to be. This decides whether a human
+# baseline can be measured from them at all.
+INDEPENDENT = "independent"
+AGREEMENT_FILTERED = "agreement-filtered"
+UNKNOWN = "unknown"
+ANNOTATIONS = (INDEPENDENT, AGREEMENT_FILTERED, UNKNOWN)
+
 
 @dataclass(frozen=True)
 class LabelledItem:
@@ -68,12 +75,27 @@ class LabelSet:
     items: tuple[LabelledItem, ...]
     content_hash: str
     mode: str = ABSOLUTE
+    # Declared, because a baseline measured from filtered annotations is not a
+    # baseline. See `usable_as_baseline`.
+    annotations: str = UNKNOWN
     # label -> what it becomes when the two responses swap places.
     mirror: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def is_pairwise(self) -> bool:
         return self.mode == PAIRWISE
+
+    @property
+    def usable_as_baseline(self) -> bool:
+        """Whether sigma over these raters means what a baseline needs it to.
+
+        A set that keeps only the most-agreeing annotators has been selected on
+        the very quantity the baseline measures. Its raters look far more
+        consistent than annotators are, sigma collapses, and every judge then
+        reads as many standard deviations below a standard that was constructed
+        to be unreachable.
+        """
+        return self.annotations == INDEPENDENT
 
     @property
     def scale(self) -> tuple[str, ...]:
@@ -111,6 +133,7 @@ def save_labelset(labelset: LabelSet, path: str | Path) -> None:
         "name": labelset.name,
         "source": labelset.source,
         "mode": labelset.mode,
+        "annotations": labelset.annotations,
         **({"mirror": dict(labelset.mirror)} if labelset.mirror else {}),
         "rubric": labelset.rubric,
         "labels": dict(labelset.labels),
@@ -138,6 +161,12 @@ def _parse(raw: Any, origin: str) -> LabelSet:
     mode = raw.get("mode", ABSOLUTE)
     if mode not in MODES:
         raise ValueError(f"{origin}: 'mode' must be one of {list(MODES)}, got {mode!r}")
+
+    annotations = raw.get("annotations", UNKNOWN)
+    if annotations not in ANNOTATIONS:
+        raise ValueError(
+            f"{origin}: 'annotations' must be one of {list(ANNOTATIONS)}, got {annotations!r}"
+        )
 
     labels = raw.get("labels")
     if not isinstance(labels, dict) or not labels:
@@ -203,6 +232,7 @@ def _parse(raw: Any, origin: str) -> LabelSet:
         labels=dict(labels),
         items=tuple(items),
         mode=mode,
+        annotations=annotations,
         mirror=mirror,
         content_hash=_content_hash(name, rubric, labels, items, mode),
     )
@@ -322,10 +352,12 @@ def from_rows(
     rows: Sequence[Mapping[str, Any]],
     mode: str = ABSOLUTE,
     mirror: Mapping[str, str] | None = None,
+    annotations: str = UNKNOWN,
 ) -> LabelSet:
     """Build a label set in memory, e.g. when converting someone else's data."""
     return _parse(
-        {"name": name, "source": source, "mode": mode, "rubric": rubric,
+        {"name": name, "source": source, "mode": mode, "annotations": annotations,
+         "rubric": rubric,
          "labels": dict(labels), "items": list(rows),
          **({"mirror": dict(mirror)} if mirror else {})},
         f"<{name}>",

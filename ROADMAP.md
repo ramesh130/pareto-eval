@@ -295,6 +295,13 @@ weighting and its scale length says less than it appears to.
 
 ### The z-score's magnitude is not interpretable, in either direction
 
+**Partly resolved.** The HelpSteer3 half of this was the data, not the
+statistic -- that set releases only the three most-agreeing annotators, so
+sigma was collapsed by construction. Label sets now declare their annotation
+provenance and calibration refuses a filtered baseline. What remains open is
+the too-few-items half below, and whether z should be reported at all.
+
+
 Two data sets, two opposite failures of the same statistic. `sigma_human` is
 the spread of three pairwise human kappas, and three numbers do not make a
 scale.

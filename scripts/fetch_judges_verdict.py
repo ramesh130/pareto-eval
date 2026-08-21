@@ -35,7 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from pareto_eval.labelset import from_rows, save_labelset  # noqa: E402
+from pareto_eval.labelset import INDEPENDENT, from_rows, save_labelset  # noqa: E402
 
 SOURCE = "https://huggingface.co/datasets/nvidia/judges-verdict"
 URL = f"{SOURCE}/resolve/main/annotations_train.json"
@@ -82,6 +82,7 @@ def main() -> int:
         rubric=RUBRIC,
         labels=LABELS,
         rows=items,
+        annotations=INDEPENDENT,
     )
     OUT.parent.mkdir(parents=True, exist_ok=True)
     save_labelset(labelset, OUT)

@@ -281,6 +281,16 @@ def _calibrate(args: argparse.Namespace) -> int:
         print(flush=True)
 
     labels_path = Path(args.out).with_suffix(".labels.jsonl")
+    if not labelset.usable_as_baseline:
+        raise ValueError(
+            f"label set {labelset.name!r} declares annotations={labelset.annotations!r}, so a "
+            "human baseline cannot be measured from it. Filtered or unattributed annotations "
+            "look far more consistent than annotators are: sigma collapses and every judge "
+            "reads as many deviations below a standard built to be unreachable. "
+            "nvidia/HelpSteer3 releases 'only the three annotations that agree with one "
+            "another the most', which is selection on the quantity the baseline measures."
+        )
+
     graded = judge_labelset(
         labelset,
         _provider_for_model(args.judge_model),

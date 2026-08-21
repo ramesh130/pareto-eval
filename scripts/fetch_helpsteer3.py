@@ -14,6 +14,18 @@ would not oblige an MIT repo to change licence. We fetch rather than vendor
 anyway: a label set is an input to a run, not a test fixture, and the
 no-network rule governs the test suite.
 
+IT CANNOT SERVE AS A HUMAN BASELINE
+-----------------------------------
+The card says each sample was annotated by three to five people and that they
+"release only the three annotations that agree with one another the most to
+remove outliers". That is selection on the quantity a baseline measures. In the
+released set all three annotators pick the same winner on 98.8% of items, where
+the LLM-as-a-judge literature puts genuine human-human agreement nearer 80%.
+
+So this is marked `annotations=agreement-filtered` and `pareto-eval calibrate`
+refuses to build a baseline from it. It remains excellent for what it was made
+for, and useful here for comparing judges against each other.
+
 WHAT IT DOES NOT SETTLE
 -----------------------
 This calibrates PAIRWISE judging: choosing between two responses. A judge
@@ -34,7 +46,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from pareto_eval.labelset import PAIRWISE, from_rows, save_labelset  # noqa: E402
+from pareto_eval.labelset import (  # noqa: E402
+    AGREEMENT_FILTERED,
+    PAIRWISE,
+    from_rows,
+    save_labelset,
+)
 
 SOURCE = "https://huggingface.co/datasets/nvidia/HelpSteer3"
 ROWS = (
@@ -135,6 +152,7 @@ def main() -> int:
         rows=items,
         mode=PAIRWISE,
         mirror=MIRROR,
+        annotations=AGREEMENT_FILTERED,
     )
     OUT.parent.mkdir(parents=True, exist_ok=True)
     save_labelset(labelset, OUT)

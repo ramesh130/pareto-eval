@@ -26,6 +26,7 @@ def make(**kw):
         name="demo", source="https://example.invalid", rubric=RUBRIC,
         labels=kw.pop("labels", LABELS), rows=kw.pop("rows_", rows()),
         mode=PAIRWISE, mirror=kw.pop("mirror", MIRROR),
+        annotations=kw.pop("annotations", "unknown"),
     )
 
 
@@ -275,3 +276,43 @@ def test_the_style_reaches_the_provider():
     judge_labelset(make(), provider, judge_model="claude-haiku-4-5", style=REASONED)
     assert "two or three sentences" in provider.requests[0].user
     assert provider.requests[0].max_tokens == 640
+
+
+# --- annotation provenance ---------------------------------------------------
+
+
+def test_agreement_filtered_annotations_cannot_serve_as_a_baseline():
+    """Keeping only the most-agreeing annotators selects on the very quantity
+    the baseline measures: sigma collapses and every judge reads as many
+    deviations below a standard built to be unreachable."""
+    from pareto_eval.labelset import AGREEMENT_FILTERED, INDEPENDENT
+
+    assert not make(annotations=AGREEMENT_FILTERED).usable_as_baseline
+    assert make(annotations=INDEPENDENT).usable_as_baseline
+
+
+def test_unattributed_annotations_are_not_assumed_independent():
+    """Unknown is the default, and it is not a synonym for fine."""
+    assert not make().usable_as_baseline
+
+
+def test_an_unknown_annotation_provenance_is_refused():
+    with pytest.raises(ValueError, match="'annotations' must be one of"):
+        make(annotations="vibes")
+
+
+def test_provenance_survives_a_round_trip(tmp_path):
+    from pareto_eval.labelset import AGREEMENT_FILTERED
+
+    ls = make(annotations=AGREEMENT_FILTERED)
+    save_labelset(ls, tmp_path / "ls.json")
+    assert load_labelset(tmp_path / "ls.json").annotations == AGREEMENT_FILTERED
+
+
+def test_the_fetched_helpsteer3_set_declares_it_is_filtered():
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent.parent / "labels" / "helpsteer3-preference.json"
+    if not path.is_file():
+        pytest.skip("run scripts/fetch_helpsteer3.py first")
+    assert not load_labelset(path).usable_as_baseline

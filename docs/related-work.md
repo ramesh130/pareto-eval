@@ -208,3 +208,50 @@ noise already recorded above.
    question off: the baseline covers 1,994 items whose annotations were not
    released, so there is nothing to vendor and no reproduction to attempt. See
    the section above.
+
+
+## HelpSteer3, and why it cannot be a human baseline
+
+`nvidia/HelpSteer3` (CC-BY-4.0) has everything a calibration set appears to
+need: 38,459 items, three annotators each, an ordinal scale, three domains.
+Every judge we measured against it failed by twenty to fifty standard
+deviations, which is what sent us looking.
+
+The released annotations agree far more than annotators do. Across 597 items:
+
+| | |
+|---|---|
+| all three picked the same winner | **98.8%** |
+| all three gave the identical 6-point label | 52.6% |
+| human-human kappa, who-won only | **0.980** |
+| human-human kappa, 6-point, quadratic | 0.913 +/- 0.005 |
+
+The LLM-as-a-judge paper puts genuine human-human agreement on this kind of
+preference task nearer 80%. 98.8% is not a harder or easier domain; it is a
+different quantity.
+
+The dataset card says why:
+
+> Every sample was independently annotated by a minimum of three annotators and
+> up to five annotators... **We release only the three annotations that agree
+> with one another the most to remove outliers**
+
+That is selection on the dependent variable. The annotations *were* collected
+independently; the ones released were then chosen for agreeing. For training a
+reward model -- what the set is for -- removing outliers is sensible. For
+measuring how much annotators disagree it is fatal, because disagreement is
+precisely what was removed.
+
+**What it did to our gate.** `sigma_human` is the spread of the pairwise
+human-human kappas. Filtering collapsed it to 0.005, so the human-like band was
+about 0.016 wide, no judge could land in it, and every judge read as dozens of
+deviations below a standard constructed to be unreachable. We had recorded that
+as a flaw in the z-score's magnitude. It was a flaw in the data.
+
+By contrast the Judge's Verdict annotations look like independent work --
+pairwise kappas 0.458, 0.606, 0.515 -- and give a usable baseline.
+
+**The fix.** A label set now declares how its annotations were produced, and
+`pareto-eval calibrate` refuses to build a baseline from anything not marked
+`independent`. `unknown` is the default and is not treated as a synonym for
+fine.

@@ -147,6 +147,13 @@ for pluggability.
   (0.652) beats the humans' correlation with each other (0.537) -- the same
   failure as an absolute kappa gate. `CorrelationResult.threshold_exceeds_humans`
   exists to make that visible; do not quietly treat the screen as authoritative.
+- **A label set declares how its annotations were produced, and calibration
+  refuses anything but `independent`.** HelpSteer3 releases only the three
+  most-agreeing annotators of three-to-five, which is selection on the very
+  quantity a baseline measures: its raters agree on the winner 98.8% of the
+  time where the literature says ~80%, sigma collapses to 0.005, and every
+  judge reads as dozens of deviations below an unreachable standard. `unknown`
+  is the default and is NOT a synonym for fine.
 - **Pairwise and absolute judging are separate modes.** Different prompt
   template, and the mode is part of a label set's content hash, so a
   calibration of one cannot license the other. Scoring one answer against a
