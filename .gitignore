@@ -17,6 +17,10 @@ build/
 # baselines/ and are the exception.
 runs/
 out/
+
+# Candidate runs ARE committed -- the gate compares what is in the repository,
+# not what is on someone's machine. See baselines/README.md.
+!candidates/
 *.local.md
 
 .DS_Store

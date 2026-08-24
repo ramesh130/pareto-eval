@@ -1,0 +1,55 @@
+# The frontier gate.
+#
+# It compares a COMMITTED candidate run against a COMMITTED baseline, so it
+# needs no credentials and no network and gives the same answer every time.
+# That is deliberate: fork pull requests receive no secrets on a public repo,
+# so a gate that had to call the API could not run on the main contribution
+# path -- and `pull_request_target`, which would get secrets, runs untrusted
+# code with them.
+#
+# Producing a candidate run costs money, so that stays a human decision: run
+# `pareto-eval run` locally or via workflow_dispatch, commit the artifacts, and
+# the gate reads them here.
+name: eval-gate
+
+on:
+  pull_request:
+    paths:
+      - "baselines/**"
+      - "candidates/**"
+      - "suites/**"
+      - "src/pareto_eval/**"
+  workflow_dispatch:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.12"
+
+      - run: uv sync --locked
+
+      # No --extra: the gate never calls a model, and syncing without the
+      # provider SDKs proves it.
+      - name: Gate the committed candidate against the committed baseline
+        run: |
+          if [ ! -d candidates ] || [ -z "$(ls -A candidates 2>/dev/null)" ]; then
+            echo "No candidate run committed; nothing to gate."
+            exit 0
+          fi
+          for candidate in candidates/*/; do
+            name="$(basename "$candidate")"
+            baseline="baselines/${name}.json"
+            if [ ! -f "$baseline" ]; then
+              echo "::error::$candidate has no baseline at $baseline"
+              exit 1
+            fi
+            echo "::group::$name"
+            uv run pareto-eval gate "$candidate" --baseline "$baseline"
+            echo "::endgroup::"
+          done

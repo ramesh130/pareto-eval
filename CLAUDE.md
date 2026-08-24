@@ -65,7 +65,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 323 passing (M1-M3 done)
+uv run pytest       # 323 passing (M1-M4 done)
 uv run ruff check .
 ```
 
@@ -201,6 +201,16 @@ for pluggability.
   on the judgement and in `meta["judge_cost_usd"]`, and deliberately never
   added to the row's `cost_usd` -- charging a variant for the thing measuring
   it is the same error as charging it for the warm-up call.
+- **The gate refuses to act on axes it cannot support.** A latency-only
+  domination never fails a build (execution order biases that axis), nor does
+  one involving a non-deterministic variant (one draw against another), nor a
+  quality drop where the judge shares a vendor with what it graded. Each is a
+  measurement, not a caution -- see ROADMAP "Parked". A gate that set
+  everything aside reports `acted_on_nothing` rather than passing quietly.
+- **The gate compares committed artifacts, never a live eval.** Fork pull
+  requests get no secrets on a public repo, and `pull_request_target` runs
+  untrusted code with them. `candidates/` and `baselines/` are committed;
+  `runs/` is not.
 - **z decides the verdict; it is not what gets reported.** sigma is the spread
   of three pairwise human kappas however many items there are, so the direction
   survives a poor sigma and the magnitude does not. Printed output carries the
@@ -272,7 +282,8 @@ Written: `types.py`, `pareto.py`, `kappa.py`, `pricing.py`, `suite.py`,
 `scorers/{__init__,exact_match}.py`, `providers/anthropic.py`.
 
 `pareto-eval run suites/smoke --dry-run` runs the whole pipeline with no API
-key; `uv sync --extra anthropic` plus a key runs it live. Not written: the M2
+key; `uv sync --extra anthropic` plus a key runs it live. `pareto-eval
+baseline` freezes a frontier and `pareto-eval gate` compares against it. Not written: the M2
 scorers (`tool_call` and `llm_judge` are declared in the registry and refuse
 to run), reporting, CI gate.
 

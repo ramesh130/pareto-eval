@@ -24,6 +24,14 @@ from .calibration import (
 from .correlation import CORRELATION_THRESHOLD, correlation_screen
 from .envfile import DEFAULT_ENV_FILE
 from .envfile import apply as apply_env_file
+from .gate import (
+    NotComparable,
+    assert_comparable,
+    gate,
+    load_baseline,
+    provenance_of,
+    save_baseline,
+)
 from .judge import (
     apply_judgements,
     judge_labelset,
@@ -64,7 +72,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _calibrate(args)
         if args.command == "report":
             return _report(args)
+        if args.command == "baseline":
+            return _baseline(args)
+        if args.command == "gate":
+            return _gate(args)
         return _run(args)
+    except NotComparable as exc:
+        print(f"cannot compare: {exc}", file=sys.stderr)
+        return 2
     except RunAborted as exc:
         print(f"run aborted: {exc}", file=sys.stderr)
         return 1
@@ -99,6 +114,21 @@ def _build_parser() -> argparse.ArgumentParser:
         type=date.fromisoformat,
         help="price the run as of this date instead of today (YYYY-MM-DD)",
     )
+    base = sub.add_parser(
+        "baseline", help="freeze a run's frontier as a committed baseline to gate against"
+    )
+    base.add_argument("run_dir", help="the run whose frontier becomes the baseline")
+    base.add_argument("--name", help="baseline name (default: the suite's name)")
+    base.add_argument("--calibration", help="required when quality came from a judge")
+    base.add_argument("--out", required=True, help="where to write it, e.g. baselines/smoke.json")
+
+    gt = sub.add_parser(
+        "gate", help="compare a candidate run against a committed baseline; fail if dominated"
+    )
+    gt.add_argument("run_dir", help="the candidate run")
+    gt.add_argument("--baseline", required=True, help="a baselines/*.json to compare against")
+    gt.add_argument("--calibration", help="required when quality came from a judge")
+
     rep = sub.add_parser("report", help="write a markdown frontier report and its chart")
     rep.add_argument("run_dir", help="a run directory produced by `pareto-eval run`")
     rep.add_argument(
@@ -228,6 +258,72 @@ def _run(args: argparse.Namespace) -> int:
         dry_run=args.dry_run,
     )
     _print_run(run)
+    return 0
+
+
+def _baseline(args: argparse.Namespace) -> int:
+    directory = Path(args.run_dir)
+    manifest = json.loads((directory / MANIFEST_FILE).read_text(encoding="utf-8"))
+    points = _points_for(directory, args.calibration)
+
+    name = args.name or (manifest.get("suite") or {}).get("name") or directory.name
+    save_baseline(
+        args.out,
+        name=name,
+        points=points,
+        provenance=provenance_of(manifest, points),
+        created_at=manifest.get("finished_at", ""),
+    )
+    print(f"baseline  {name}  ->  {args.out}")
+    print(f"  {len(points)} operating point(s) from run {manifest.get('run_id')}")
+    print("  commit it: the gate compares against what is in the repository, not a run")
+    return 0
+
+
+def _gate(args: argparse.Namespace) -> int:
+    directory = Path(args.run_dir)
+    manifest = json.loads((directory / MANIFEST_FILE).read_text(encoding="utf-8"))
+    points = _points_for(directory, args.calibration)
+    baseline = load_baseline(args.baseline)
+
+    assert_comparable(baseline, provenance_of(manifest, points))
+    result = gate(points, baseline)
+
+    print(f"baseline  {baseline.name}  ({len(baseline.points)} point(s))")
+    print(f"candidate {manifest.get('run_id')}  ({len(points)} point(s))")
+    print()
+
+    if result.blocked:
+        print(f"BLOCKED — {len(result.blocked)} variant(s) beaten outright:")
+        for d in result.blocked:
+            print(f"  {d.describe()}")
+        print()
+
+    if result.set_aside:
+        print(f"set aside — {len(result.set_aside)} domination(s) this run cannot stand behind:")
+        for d in result.set_aside:
+            print(f"  {d.describe()}")
+            print(f"    not acted on: {d.set_aside}")
+        print()
+
+    for label, names in (
+        ("improved on the baseline", result.improved),
+        ("new since the baseline", result.new_variants),
+        ("in the baseline but not this run", result.missing_variants),
+    ):
+        if names:
+            print(f"  {label}: {', '.join(names)}")
+
+    print()
+    if result.blocked:
+        print("A dominated variant is beaten on every axis — there is no constraint under")
+        print("which it is the right choice. A trade-off would not have failed this gate.")
+        return 1
+    if result.acted_on_nothing:
+        print("PASSED, but the gate acted on nothing: every domination it found was set")
+        print("aside above. That is a result, not a clean bill of health.")
+        return 0
+    print("PASSED — nothing on the baseline frontier beats this run outright.")
     return 0
 
 

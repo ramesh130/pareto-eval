@@ -142,7 +142,7 @@ measured against, and where judge and human diverge.
 
 **Demo:** the chart. This is the artifact that goes in the write-up.
 
-## M4 — CI gate
+## ✅ M4 — CI gate (done)
 
 Where the dominated-versus-trade-off distinction stops being an argument and
 starts blocking a merge. This is the milestone the project exists for.
@@ -155,11 +155,11 @@ instrument cannot currently support.
 
 ### The core
 
-- [ ] `baselines/` — a committed frontier to compare against
-- [ ] `ci/gate.py` — fail when the candidate is dominated by a baseline point;
+- [x] `baselines/` — a committed frontier to compare against
+- [x] `gate.py` and `pareto-eval gate` / `pareto-eval baseline` — fail when the candidate is dominated by a baseline point;
       exit non-zero naming **which** point beat it and **on which axes**.
       "Regression detected" is not actionable
-- [ ] Distinguish *dominated* (fail) from *trade-off* (report, never fail).
+- [x] Distinguish *dominated* (fail) from *trade-off* (report, never fail).
       A change that raises quality while tripling cost is a trade for a human
       to accept or refuse, not a regression — and a change that trades a point
       of quality for a tenfold cost cut must not be blocked
@@ -168,28 +168,28 @@ instrument cannot currently support.
 
 Each of these is measured, not hypothetical; see "Parked" below for the numbers.
 
-- [ ] **Never fail on a latency-only domination.** Variants run variant-major,
+- [x] **Never fail on a latency-only domination.** Variants run variant-major,
       so the first slot pays whatever ramp survives the warm-up. Reversing the
       variant order flipped which point the tool called dominated; pooled over
       three runs the first slot measured 1396 ms against 944 ms. Until
       execution order is fixed, a domination resting only on latency is
       reported and never fails a build
-- [ ] **Never fail on a difference involving a non-deterministic variant.**
+- [x] **Never fail on a difference involving a non-deterministic variant.**
       A variant sampling at temperature > 0 moves between runs with no code
       change, so the gate would be comparing one draw against another. The
       proper fix is repetitions per variant and a comparison of distributions;
       until then such differences are reported. Proposed, not settled
-- [ ] **Never fail on a quality difference the judge may have caused.** When
+- [x] **Never fail on a quality difference the judge may have caused.** When
       the judge shares a vendor with a variant under test, self-preference bias
       lands on the deciding axis and calibration cannot detect it, because
       calibrating never exercises it. The report already declares this; the
       gate has to decline to act on it
-- [ ] A gate that can act on nothing should say so plainly rather than passing
+- [x] A gate that can act on nothing should say so plainly rather than passing
       quietly. "No axis this run can support" is a result, not a success
 
 ### What the gate must refuse to compare
 
-- [ ] **Refuse across a judge-provenance mismatch.** Judge choice moves the
+- [x] **Refuse across a judge-provenance mismatch.** Judge choice moves the
       quality axis, so a candidate judged by one model is not comparable to a
       baseline judged by another — the swap presents as a regression or masks
       one. Refuse rather than warn, on the same argument as `uv sync --locked`
@@ -197,17 +197,17 @@ Each of these is measured, not hypothetical; see "Parked" below for the numbers.
       that does not belong to the rows it is shown, including a changed judge
       prompt and a different label set; the gate needs the same check between
       two runs
-- [ ] **Refuse across a suite-version mismatch.** Suites are versioned data and
+- [x] **Refuse across a suite-version mismatch.** Suites are versioned data and
       carry a content hash over their tasks and prompts. Two frontiers built
       from different suites are not comparable, and the hash is what catches
       the version nobody bumped
-- [ ] **Refuse across a price-table mismatch.** The cost axis is only
+- [x] **Refuse across a price-table mismatch.** The cost axis is only
       comparable at like rates; Sonnet 5's introductory price reverting on
       2026-09-01 is enough to move a frontier on its own
 
 ### Where it runs
 
-- [ ] `.github/workflows/eval.yml` — **gate on committed run artifacts, not on
+- [x] `.github/workflows/eval.yml` — **gate on committed run artifacts, not on
       a live eval.** Fork pull requests receive no secrets on a public repo, so
       a gate that has to call the API cannot run on the main contribution path,
       and `pull_request_target` (which would get secrets) runs untrusted code
@@ -219,7 +219,7 @@ Each of these is measured, not hypothetical; see "Parked" below for the numbers.
 
 ### Sequencing
 
-**Settle the DeepEval question first.** The gate reads `points.json`,
+~~**Settle the DeepEval question first.**~~ Settled — decisions.md entry 8. The gate reads `points.json`,
 `results.jsonl` and the manifest. If scoring moves to DeepEval that shape
 changes and the gate gets written twice. It is the cheapest open decision and
 it gates the most expensive remaining work.

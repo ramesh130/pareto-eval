@@ -3,9 +3,9 @@
 Multi-axis evaluation for LLM agents. Quality, cost, and latency are reported
 together as a **Pareto frontier** instead of collapsed into a single score.
 
-> **Status: M1–M3 complete.** Runner, two providers, all three scorers, the
-> calibration gate, and reporting are implemented and tested. The CI gate is
-> next. See `ROADMAP.md`.
+> **Status: M1–M4 complete.** Runner, two providers, all three scorers, the
+> calibration gate, reporting and the CI gate are implemented and tested.
+> See `ROADMAP.md`, and `docs/decisions.md` for the judgement calls.
 
 ## The problem
 
@@ -129,6 +129,7 @@ cohens_kappa(["pass"] * 9 + ["fail"], ["pass"] * 10)
 | `src/pareto_eval/scorers/` | exact_match built; tool_call and llm_judge are M2. |
 | `src/pareto_eval/providers/` | The seam, the fake, and the Anthropic + OpenAI adapters. |
 | `src/pareto_eval/report/` | Markdown report + static SVG frontier chart. |
+| `src/pareto_eval/gate.py` | The CI gate, and what it refuses to act on. |
 | `src/pareto_eval/calibration.py` | The three-valued judge gate. |
 | `src/pareto_eval/correlation.py` | The relative correlation screen. |
 | `suites/smoke/` | Runs end to end today. What the demo and CI use. |

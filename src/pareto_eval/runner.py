@@ -288,6 +288,7 @@ def run_suite(
                 **p.meta,
                 "nondeterministic": by_id[p.variant_id].nondeterministic,
                 "params": by_id[p.variant_id].describe_params(),
+                "model": by_id[p.variant_id].model,
             },
         )
         for p in points
