@@ -300,7 +300,7 @@ exactly the constraint that is already blocking us.
 - Runtime dependencies from `pyyaml` alone to roughly 25 packages, including
   `pytest` and four pytest plugins as RUNTIME dependencies, `openai`
   hard-pinned rather than an optional extra, `grpcio`, OpenTelemetry, `posthog`
-  and `pyfiglet`. CLAUDE.md states the stdlib-first constraint explicitly.
+  and `pyfiglet`, against this project's stdlib-first constraint.
 - PostHog telemetry on by default. `deepeval/telemetry/client.py` sends events
   unless `DEEPEVAL_TELEMETRY_OPT_OUT` is set — opt-out, not opt-in.
 - A different architecture. They are eval-as-pytest-tests; this is a CLI
@@ -316,5 +316,5 @@ metrics and accepts uncalibrated judge scores — which is most people, and
 precisely what this project exists to argue against. The disagreement is about
 what an eval is for, not about software quality.
 
-**Consequence:** M4 is unblocked. The gate reads our own artifacts, so it gets
-written once.
+**Consequence:** the CI gate is unblocked. It reads our own artifacts, so it
+gets written once.

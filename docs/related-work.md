@@ -225,9 +225,8 @@ noise already recorded above.
    `sigma_human` is the standard deviation of the pairwise human-human kappas.
    With 3 annotators that is 3 pairs — a very noisy dispersion estimate, and
    the z-score divides by it. With 2 annotators there is exactly one pair,
-   `sigma_human` is 0, and z is undefined. ROADMAP M2 currently plans ~50
-   hand-labelled outputs without specifying a rater count, so the degenerate
-   case is the likely case, not an edge case.
+   `sigma_human` is 0, and z is undefined. Hand-labelling plans rarely specify
+   a rater count, so the degenerate case is the likely case, not an edge case.
 2. **Weighted vs. unweighted kappa.** Their scale (0, 0.5, 1.0) is ordinal,
    and the paper's methodology section mentions ordinal measures. Our
    `cohens_kappa()` is unweighted and treats "off by one" as identically wrong

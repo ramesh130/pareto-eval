@@ -26,7 +26,7 @@ paper about a different domain has no connection to the task being judged, so
 M2 classifies a judge against a human-human baseline measured from our own
 labels instead -- below-baseline, human-like, or super-consistent. The 0.6
 floor applies only when there are too few raters to measure a baseline, and is
-labelled degraded when it does. See CLAUDE.md non-negotiable #3 and
+labelled degraded when it does. See docs/decisions.md entry 1 and
 docs/related-work.md.
 
 Higher is therefore not automatically better: a judge agreeing with humans more

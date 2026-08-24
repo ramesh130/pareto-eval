@@ -162,7 +162,7 @@ def _set_aside_reason(
 ) -> str | None:
     """Why this domination must not fail a build, or None if it may.
 
-    Each rule is a measurement, not a caution. See ROADMAP "Parked".
+    Each rule is a measurement, not a caution. See docs/writeup.md.
     """
     if tuple(better_on) == (LATENCY_P95_MS.name,):
         return (

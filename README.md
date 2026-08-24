@@ -3,10 +3,11 @@
 Multi-axis evaluation for LLM agents. Quality, cost, and latency are reported
 together as a **Pareto frontier** instead of collapsed into a single score.
 
-> **Status: M1–M5 complete.** Runner, two providers, all three scorers, the
-> calibration gate, reporting and the CI gate are implemented and tested.
-> The write-up is `docs/writeup.md`; `docs/decisions.md` has the judgement
-> calls and `ROADMAP.md` what is deliberately unfinished.
+> **Status: complete and honest about its limits.** The runner, two providers,
+> three scorers, the judge-calibration gate, reporting and the CI gate are all
+> implemented and tested. What it deliberately cannot do yet is written down in
+> [`docs/writeup.md`](docs/writeup.md); the judgement calls behind the design
+> are in [`docs/decisions.md`](docs/decisions.md).
 
 ## The problem
 
@@ -132,7 +133,7 @@ cohens_kappa(["pass"] * 9 + ["fail"], ["pass"] * 10)
 | `src/pareto_eval/suite.py` | Suite loading, validation, content hash. |
 | `src/pareto_eval/aggregate.py` | mean / sum / p95. Pure, no provider. |
 | `src/pareto_eval/runner.py` | Suite executor and run persistence. |
-| `src/pareto_eval/scorers/` | exact_match built; tool_call and llm_judge are M2. |
+| `src/pareto_eval/scorers/` | exact_match, tool_call, and the deferred llm_judge. |
 | `src/pareto_eval/providers/` | The seam, the fake, and the Anthropic + OpenAI adapters. |
 | `src/pareto_eval/report/` | Markdown report + static SVG frontier chart. |
 | `src/pareto_eval/gate.py` | The CI gate, and what it refuses to act on. |
@@ -140,9 +141,13 @@ cohens_kappa(["pass"] * 9 + ["fail"], ["pass"] * 10)
 | `src/pareto_eval/correlation.py` | The relative correlation screen. |
 | `suites/smoke/` | Runs end to end today. What the demo and CI use. |
 | `suites/smoke-openai/` | The same tasks against OpenAI, for comparison. |
-| `suites/example/tasks.yaml` | Suite format reference, including M2 scorers. |
+| `suites/frontier/` | 15 tasks hard enough to separate models. The real result above. |
+| `suites/example/tasks.yaml` | Suite format reference — every scorer, tools, a judge. |
+| `src/pareto_eval/judge.py` | The separate, separately-billed judging pass. |
 | `DESIGN.md` | Architecture and rationale. |
-| `ROADMAP.md` | Milestones. Start here. |
+| `docs/writeup.md` | What was found, and what it still cannot do. |
+| `docs/decisions.md` | Judgement calls, with what forced each one. |
+| `docs/related-work.md` | How this differs from the papers and tools it borrows from. |
 
 ## Licence
 

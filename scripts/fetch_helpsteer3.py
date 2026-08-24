@@ -105,7 +105,7 @@ def main() -> int:
         default=600,
         help=(
             "how many items to convert. 600 is where the measured sampling noise "
-            "falls to about the width of the gate's decision band; see ROADMAP 'Parked'"
+            "falls to about the width of the gate's decision band"
         ),
     )
     parser.add_argument("--stride", type=int, default=1,

@@ -253,7 +253,7 @@ def _reject_uncalibrated_judge(
             f"variant {variant_id!r} has scores from judge(s) {judged} and no calibration "
             "was supplied. An uncalibrated judge is an unvalidated instrument, so its "
             "scores cannot be reported as quality. Calibrate it against human labels "
-            "first -- see CLAUDE.md non-negotiable #3."
+            "first -- see docs/decisions.md entry 1."
         )
     if not calibration.may_report_quality:
         raise ValueError(

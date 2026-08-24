@@ -187,7 +187,7 @@ def _caveats(points: Sequence[OperatingPoint], meta: Mapping[str, Any]) -> list[
     out.append(
         "- **A domination resting only on latency may not be real.** Variants run "
         "variant-major, so the first slot pays whatever ramp survives the warm-up; "
-        "see ROADMAP “Parked”."
+        "see the limitations in docs/writeup.md."
     )
     return [*out, ""]
 

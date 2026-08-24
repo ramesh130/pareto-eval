@@ -23,6 +23,13 @@ out/
 !candidates/
 *.local.md
 
+# Working documents, not product documentation. ROADMAP is milestone planning
+# and a parked-work list; CLAUDE.md is instructions to AI sessions. Both are
+# useful locally and are noise to a reader of the repository -- the findings
+# they carry live in docs/writeup.md and the decisions in docs/decisions.md.
+ROADMAP.md
+CLAUDE.md
+
 .DS_Store
 .idea/
 .vscode/

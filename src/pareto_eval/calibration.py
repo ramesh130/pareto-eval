@@ -45,7 +45,7 @@ statistic does not exist. Rather than pretend, the gate falls back to the
 absolute 0.6 floor and marks the result degraded -- a convention, clearly
 labelled as one, not a measurement.
 
-See CLAUDE.md non-negotiable #3 and docs/related-work.md.
+See docs/decisions.md entry 1 and docs/related-work.md.
 """
 
 from __future__ import annotations
