@@ -228,3 +228,45 @@ nobody checked, which is the state this whole episode began in.
   magnitude. Had the "80% on who won" figure not contradicted the verdict, the
   fix would have been to weaken a gate that was working correctly against a
   standard built to be unreachable.
+
+
+## 7. The z-score decides the verdict and is not what gets reported
+
+**2026-08-24.**
+
+The gate places a judge against the human baseline with
+`z = (kappa_judge - mu_human) / sigma_human`, and the calibration output quoted
+that z. It no longer does, by default. The verdict is printed; the number is
+recorded in `calibration.json` and shown only with `--show-z`.
+
+**Why.** Each kappa is computed over hundreds of items and is a solid
+measurement. `sigma_human` is not: it is the spread of the pairwise human
+kappas, three raters make three pairs, and more items never add pairs. So z is
+a fragile second-order statistic sitting on a robust first-order one, and it
+fails in both directions.
+
+- Agreement-filtered annotations collapsed sigma to 0.005. Every judge read as
+  twenty to fifty deviations from a band 0.016 wide, which no judge could enter.
+- At around 50 items the same sigma inflates with sampling noise instead, and
+  the band grows wider than the decision it is meant to inform.
+
+In both cases the kappas were fine and the z was nonsense. Printing "z = -53.55"
+invites a precision the statistic does not have, and a reader has no way to
+tell that from a well-founded -53.
+
+**What is printed instead** is the pair of numbers a reader can act on: the
+judge's kappa, and the human baseline with its spread. Those are honest at any
+sample size, and if the baseline is fragile it is visible in the spread rather
+than hidden inside a ratio.
+
+**Not a retreat to the absolute floor.** The relative gate stands, and z still
+decides which of the three verdicts applies. Only the magnitude is suppressed.
+The alternative -- disabling the baseline comparison and falling back to the
+Landis & Koch 0.6 floor -- was considered and rejected: it would undo decision
+1, and the two failures above were bad data and small samples, not a bad
+method. On sound annotations the relative gate worked and gave a sensible
+answer.
+
+**Consequence:** `--show-z` exists for anyone who wants it, and the reasons
+attached to a verdict carry no z at all, so quoting one requires deliberately
+asking.

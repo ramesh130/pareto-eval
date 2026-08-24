@@ -173,3 +173,29 @@ def test_the_weighting_decision_cannot_be_made_by_accident():
 def test_nominal_labels_are_a_valid_answer_to_that_decision():
     """weights=None is a choice, not an absence of one."""
     assert calibrate(JUDGE_LIKE_A_HUMAN, HUMANS, weights=None, categories=SCALE).verdict
+
+
+# --- z decides the verdict but is not what gets reported ---------------------
+
+
+def test_no_reason_quotes_a_z_score():
+    """sigma comes from three pairwise kappas however many items there are, so
+    the direction survives a poor sigma and the magnitude does not."""
+    for judge in (JUDGE_LIKE_A_HUMAN, JUDGE_TOO_CONSISTENT, JUDGE_WAY_OFF):
+        result = calibrate(judge, HUMANS, weights=None, categories=SCALE)
+        assert "z=" not in result.reason
+        assert str(result).count("z=") == 0
+
+
+def test_the_z_is_still_computed_and_kept():
+    """Hidden from the reader, not withheld from the record."""
+    result = calibrate(JUDGE_LIKE_A_HUMAN, HUMANS, weights=None, categories=SCALE)
+    assert result.z is not None
+    assert abs(result.z) < 1.0
+
+
+def test_the_reason_carries_the_numbers_a_reader_can_use():
+    """Dropping z means the baseline itself has to be legible instead."""
+    result = calibrate(JUDGE_TOO_CONSISTENT, HUMANS, weights=None, categories=SCALE)
+    assert result.baseline.mean > 0 and result.baseline.stdev > 0
+    assert "more than they agree with each other" in result.reason

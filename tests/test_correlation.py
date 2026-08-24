@@ -124,3 +124,19 @@ def test_passing_from_above_is_not_described_as_within_the_range():
     assert screen.z > 1.0 and screen.passed
     assert "within the range" not in screen.reason
     assert "not meaningfully worse" in screen.reason
+
+
+def test_the_screen_reports_both_correlations_rather_than_their_ratio():
+    """The judge's r and the human baseline are what a reader can act on; the
+    z between them is a fragile multiple of a three-sample spread."""
+    screen = correlation_screen(HUMANS["ann"], HUMANS, SCORES)
+    assert "z=" not in screen.reason
+    assert f"{screen.mean_r:.3f}" in screen.reason
+    assert f"{screen.human_mean_r:.3f}" in screen.reason
+    assert screen.z is not None
+
+
+def test_a_degraded_screen_says_so_rather_than_showing_a_z():
+    two = {"ann": HUMANS["ann"], "bob": HUMANS["bob"]}
+    screen = correlation_screen(HUMANS["ann"], two, SCORES)
+    assert screen.z is None and "[DEGRADED]" in str(screen)

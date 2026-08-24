@@ -80,8 +80,8 @@ class CorrelationResult:
 
     def __str__(self) -> str:  # pragma: no cover - presentation only
         state = "passed" if self.passed else "FAILED"
-        z = f" z={self.z:+.2f}" if self.z is not None else " [DEGRADED]"
-        return f"r={self.mean_r:.3f}{z} ({state})"
+        degraded = " [DEGRADED]" if self.degraded else ""
+        return f"r={self.mean_r:.3f} vs humans {self.human_mean_r:.3f}{degraded} ({state})"
 
 
 def pearson_r(a: Sequence[float], b: Sequence[float]) -> float:
@@ -179,7 +179,7 @@ def correlation_screen(
         z=z,
         reason=(
             f"the judge correlates with the humans at {mean_r:.3f}; they correlate with "
-            f"each other at {baseline_mean:.3f} +/- {baseline_stdev:.3f} (z={z:+.2f}). "
+            f"each other at {baseline_mean:.3f} +/- {baseline_stdev:.3f}. "
             + (
                 # One-sided: passing means "not meaningfully worse", which
                 # includes correlating MORE than the humans do. Calling that

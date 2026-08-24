@@ -145,6 +145,16 @@ def _build_parser() -> argparse.ArgumentParser:
             "than the response. Doubles the spend."
         ),
     )
+    cal.add_argument(
+        "--show-z",
+        action="store_true",
+        help=(
+            "print the z-scores. Off by default: z is what decides the verdict, but "
+            "sigma comes from only three pairwise human kappas however many items "
+            "there are, so the direction survives a poor sigma and the magnitude does "
+            "not. It is always recorded in the calibration record."
+        ),
+    )
     cal.add_argument("--out", default="calibration.json", help="where to write the record")
     cal.add_argument(
         "--judge-style",
@@ -354,8 +364,8 @@ def _calibrate(args: argparse.Namespace) -> int:
     print(f"  judge spend ${graded.spend_usd:.6f}")
     print()
 
-    zed = f"z={screen.z:+.2f}" if screen.z is not None else "[DEGRADED]"
-    print(f"step 1  correlation   judge r={screen.mean_r:.3f}  {zed}  "
+    zed = _zed(screen.z, args.show_z, screen.degraded)
+    print(f"step 1  correlation   judge r={screen.mean_r:.3f}{zed}  "
           f"-> {'pass' if screen.passed else 'FAIL'}")
     for name, value in sorted(screen.per_human.items()):
         print(f"    vs {name:25} {value:+.3f}")
@@ -372,8 +382,7 @@ def _calibrate(args: argparse.Namespace) -> int:
         print(f"human baseline  kappa={b.mean:.3f} +/- {b.stdev:.3f} over {b.n_pairs} pair(s)")
         for pair, value in sorted(b.pairwise.items()):
             print(f"    {pair:28} {value:+.3f}")
-    print(f"judge kappa     {result.judge_kappa:.3f}"
-          + (f"   z={result.z:+.2f}" if result.z is not None else ""))
+    print(f"judge kappa     {result.judge_kappa:.3f}{_zed(result.z, args.show_z, result.degraded)}")
     for name, value in sorted((result.per_human_kappa or {}).items()):
         print(f"    vs {name:25} {value:+.3f}")
     print()
@@ -383,6 +392,8 @@ def _calibrate(args: argparse.Namespace) -> int:
     print(f"verdict   {result.verdict.value}{flag}{screened}")
     print(f"  {record.reason}")
     print(f"  quality reportable: {record.may_report_quality}")
+    if not args.show_z:
+        print("  (z-scores recorded but not shown; --show-z to print them)")
     print(f"  written to {args.out}")
     print(f"  per-item judge labels in {labels_path}")
     return 0 if record.may_report_quality else 1
@@ -433,6 +444,13 @@ def _judge(args: argparse.Namespace) -> int:
         print(f"  {exc}")
         return 1
     return 0
+
+
+def _zed(z: float | None, show: bool, degraded: bool) -> str:
+    """Render the z only when asked for, and say when there isn't one."""
+    if degraded or z is None:
+        return "  [DEGRADED]"
+    return f"  z={z:+.2f}" if show else ""
 
 
 def _provider_for_model(model: str) -> Provider:

@@ -329,8 +329,8 @@ unreachable before the judge was even run.
 So the verdict remains usable as a three-way direction and its magnitude does
 not. Options, none chosen:
 
-- Report the verdict without the z, since the number invites a precision it
-  does not have
+- ~~Report the verdict without the z~~ **taken** — decisions.md entry 7. The
+  verdict is printed, the magnitude is recorded and shown only on request
 - Widen the human-like band by a floor on sigma, which is a convention
   re-entering by the back door and would need saying so
 - Bootstrap a confidence interval on each pairwise kappa and use that spread

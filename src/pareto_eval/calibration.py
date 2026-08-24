@@ -17,6 +17,14 @@ human raters, and score the judge against that distribution.
     |z| < 1    human-like        report
     z > 1      super-consistent  report, with the flag attached
 
+The z is what DECIDES the verdict; it is not what gets reported. sigma is the
+spread of three pairwise human kappas, because three raters make three pairs,
+and more items never add pairs. So the direction survives a poor sigma and the
+magnitude does not: on agreement-filtered annotations sigma collapsed to 0.005
+and every judge read as dozens of deviations from an unreachable standard,
+while on 50 items the same sigma inflates with sampling noise. The verdict is
+printed; the number is recorded and shown only on request.
+
 WHY HIGHER IS NOT SIMPLY BETTER
 -------------------------------
 The third state is the one everybody gets wrong. A judge agreeing with humans
@@ -148,9 +156,8 @@ class CalibrationResult:
         return self.verdict in REPORTABLE
 
     def __str__(self) -> str:  # pragma: no cover - presentation only
-        z = f" z={self.z:+.2f}" if self.z is not None else ""
         flag = " [DEGRADED]" if self.degraded else ""
-        return f"{self.verdict.value}{flag} kappa={self.judge_kappa:.3f}{z} n={self.n_items}"
+        return f"{self.verdict.value}{flag} kappa={self.judge_kappa:.3f} n={self.n_items}"
 
 
 def human_baseline(

@@ -267,3 +267,24 @@ def test_a_failed_correlation_screen_blocks_the_gate_whatever_kappa_says(tmp_pat
     path = tmp_path / "c.json"
     save_calibration(record, path)
     assert load_calibration(path).may_report_quality is False
+
+
+def test_the_calibration_record_still_stores_the_z(tmp_path):
+    """Not shown by default, always recorded -- an audit trail is a different
+    thing from a headline."""
+    import json as _json
+
+    from pareto_eval.calibration import CalibrationResult
+
+    record = CalibrationRecord(
+        result=CalibrationResult(
+            verdict=Verdict.SUPER_CONSISTENT, judge_kappa=0.62, n_items=200,
+            degraded=False, reason="agrees more than they agree with each other.",
+            z=1.46, per_human_kappa={},
+        ),
+        judge_model="m", labelset="demo", labelset_hash="abc", weights="quadratic",
+    )
+    path = tmp_path / "c.json"
+    save_calibration(record, path)
+    assert _json.loads(path.read_text())["z"] == 1.46
+    assert load_calibration(path).result.z == 1.46
