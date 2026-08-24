@@ -144,23 +144,69 @@ measured against, and where judge and human diverge.
 
 ## M4 — CI gate
 
+Where the dominated-versus-trade-off distinction stops being an argument and
+starts blocking a merge. This is the milestone the project exists for.
+
+**Failing a build is a strong action.** Every rule below exists because we
+measured something that would otherwise make the gate fail wrongly, and a gate
+that fires on an artefact is worse than no gate — it teaches people to ignore
+it. So the shape is: compare the frontiers, and refuse to act on any axis this
+instrument cannot currently support.
+
+### The core
+
 - [ ] `baselines/` — a committed frontier to compare against
 - [ ] `ci/gate.py` — fail when the candidate is dominated by a baseline point;
-      exit non-zero naming **which** point beat it and on which axes
-- [ ] Distinguish *dominated* (fail) from *trade-off* (report, do not fail) --
-      this distinction is the whole reason the tool exists
-- [ ] **Refuse to compare across a judge-provenance mismatch.** Judge choice
-      moves the quality axis, so a candidate judged by one model is not
-      comparable to a baseline judged by another: the swap presents as a
-      regression, or masks one. The gate must refuse rather than warn — same
-      argument as `uv sync --locked` failing on a stale lockfile. `aggregate()`
-      already refuses a calibration that does not belong to the rows it is
-      shown, including a changed judge prompt; the gate needs the same check
-      between two runs
-- [ ] **Decide what a non-deterministic candidate means for the gate.** A
-      variant sampling at temperature > 0 moves between runs with no code
-      change, so the gate compares one draw against another. Hard refusal,
-      widened tolerance, or carry the flag into the gate output — undecided
+      exit non-zero naming **which** point beat it and **on which axes**.
+      "Regression detected" is not actionable
+- [ ] Distinguish *dominated* (fail) from *trade-off* (report, never fail).
+      A change that raises quality while tripling cost is a trade for a human
+      to accept or refuse, not a regression — and a change that trades a point
+      of quality for a tenfold cost cut must not be blocked
+
+### What the gate must refuse to act on
+
+Each of these is measured, not hypothetical; see "Parked" below for the numbers.
+
+- [ ] **Never fail on a latency-only domination.** Variants run variant-major,
+      so the first slot pays whatever ramp survives the warm-up. Reversing the
+      variant order flipped which point the tool called dominated; pooled over
+      three runs the first slot measured 1396 ms against 944 ms. Until
+      execution order is fixed, a domination resting only on latency is
+      reported and never fails a build
+- [ ] **Never fail on a difference involving a non-deterministic variant.**
+      A variant sampling at temperature > 0 moves between runs with no code
+      change, so the gate would be comparing one draw against another. The
+      proper fix is repetitions per variant and a comparison of distributions;
+      until then such differences are reported. Proposed, not settled
+- [ ] **Never fail on a quality difference the judge may have caused.** When
+      the judge shares a vendor with a variant under test, self-preference bias
+      lands on the deciding axis and calibration cannot detect it, because
+      calibrating never exercises it. The report already declares this; the
+      gate has to decline to act on it
+- [ ] A gate that can act on nothing should say so plainly rather than passing
+      quietly. "No axis this run can support" is a result, not a success
+
+### What the gate must refuse to compare
+
+- [ ] **Refuse across a judge-provenance mismatch.** Judge choice moves the
+      quality axis, so a candidate judged by one model is not comparable to a
+      baseline judged by another — the swap presents as a regression or masks
+      one. Refuse rather than warn, on the same argument as `uv sync --locked`
+      failing on a stale lockfile. `aggregate()` already refuses a calibration
+      that does not belong to the rows it is shown, including a changed judge
+      prompt and a different label set; the gate needs the same check between
+      two runs
+- [ ] **Refuse across a suite-version mismatch.** Suites are versioned data and
+      carry a content hash over their tasks and prompts. Two frontiers built
+      from different suites are not comparable, and the hash is what catches
+      the version nobody bumped
+- [ ] **Refuse across a price-table mismatch.** The cost axis is only
+      comparable at like rates; Sonnet 5's introductory price reverting on
+      2026-09-01 is enough to move a frontier on its own
+
+### Where it runs
+
 - [ ] `.github/workflows/eval.yml` — **gate on committed run artifacts, not on
       a live eval.** Fork pull requests receive no secrets on a public repo, so
       a gate that has to call the API cannot run on the main contribution path,
@@ -171,8 +217,19 @@ measured against, and where judge and human diverge.
       Live runs stay deliberate: `workflow_dispatch`, push to `main`, or behind
       a label — never once per push, where the spend is unbounded
 
+### Sequencing
+
+**Settle the DeepEval question first.** The gate reads `points.json`,
+`results.jsonl` and the manifest. If scoring moves to DeepEval that shape
+changes and the gate gets written twice. It is the cheapest open decision and
+it gates the most expensive remaining work.
+
 **Demo:** a PR that raises quality while tripling cost, correctly flagged as a
-trade rather than merged as a win.
+trade rather than merged as a win — on an `exact_match` or `tool_call` suite.
+Not a judge suite: without three independent raters on our own rubrics there is
+no calibration, so a judge-scored run produces no operating point and the gate
+has nothing to compare. That is the gate working, and it means the headline
+demo runs on quality and cost, with latency reported but never decisive.
 
 ## Open: build on DeepEval rather than beside it?
 
