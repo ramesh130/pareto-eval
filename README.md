@@ -3,9 +3,10 @@
 Multi-axis evaluation for LLM agents. Quality, cost, and latency are reported
 together as a **Pareto frontier** instead of collapsed into a single score.
 
-> **Status: M1–M4 complete.** Runner, two providers, all three scorers, the
+> **Status: M1–M5 complete.** Runner, two providers, all three scorers, the
 > calibration gate, reporting and the CI gate are implemented and tested.
-> See `ROADMAP.md`, and `docs/decisions.md` for the judgement calls.
+> The write-up is `docs/writeup.md`; `docs/decisions.md` has the judgement
+> calls and `ROADMAP.md` what is deliberately unfinished.
 
 ## The problem
 
@@ -27,18 +28,23 @@ is at least as good on every axis and strictly better on at least one -- there
 is no reason to ever choose it. What survives is the frontier: the set of
 genuinely defensible configurations, each a real trade-off rather than a loss.
 
-```
-quality
-  ^
-  |            * premium  (0.95, $8.00, 3000ms)
-  |
-  |     * balanced (0.85, $1.00, 800ms)
-  |
-  | * cheap (0.70, $0.10, 500ms)
-  |
-  |        x dominated (0.60, $0.50, 900ms)   <- worse on every axis, dropped
-  +--------------------------------------> cost
-```
+## A real result
+
+Four models, fifteen exact-match tasks, under a cent of API spend:
+
+| variant | quality | cost | p95 latency | frontier |
+|---|---:|---:|---:|:--:|
+| `nano` (gpt-5-nano) | 0.933 | $0.00078 | 4197 ms | no |
+| `4o-mini` | 0.800 | $0.00023 | 2873 ms | **yes** |
+| `luna` (gpt-5.6-luna) | **1.000** | $0.00071 | **1992 ms** | **yes** |
+| `terra` (gpt-5.6-terra) | 1.000 | $0.00726 | 2814 ms | no |
+
+`terra` costs **ten times** `luna`, scores the same and is slower — dominated,
+so there is no budget under which it is the right pick. `4o-mini` has the worst
+quality and survives anyway, because nothing beats it on price. A single score
+would have called `luna` and `terra` equal winners and hidden the 10x.
+
+Full write-up, including what went wrong: **[`docs/writeup.md`](docs/writeup.md)**.
 
 ## Two things most harnesses skip
 

@@ -65,7 +65,7 @@ revise them; if one seems wrong, say so and argue it rather than changing it.
 
 ```bash
 uv sync             # .venv from uv.lock; installs the package + dev group
-uv run pytest       # 323 passing (M1-M4 done)
+uv run pytest       # 323 passing (M1-M5 done)
 uv run ruff check .
 ```
 

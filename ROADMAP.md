@@ -244,12 +244,14 @@ labels. Revisit when calibration labels exist.
 **M4 is therefore unblocked**: the gate reads our own artifacts and gets
 written once.
 
-## M5 — Write-up
+## ✅ M5 — Write-up (done)
 
-- [ ] Run a real frontier across 3-4 models on a real suite
-- [ ] Post: *"Rate-Distortion Curves for LLM Agents"* — the codec analogy,
-      the frontier, the kappa argument, real numbers
-- [ ] README updated with actual results
+- [x] Run a real frontier across 3-4 models on a real suite — `suites/frontier`,
+      four OpenAI models over 15 exact-match tasks, under a cent
+- [x] Post: `docs/writeup.md` — the codec analogy, the frontier, the kappa
+      argument, real numbers, and eight findings that are mostly about the
+      measurements rather than the models
+- [x] README updated with actual results
 
 ## Open: judge neutrality
 

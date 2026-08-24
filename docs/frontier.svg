@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" width="720" height="420" role="img" aria-label="Quality against cost">
+<style>
+  .surface { fill: #fcfcfb; }
+  .grid    { stroke: #e1e0d9; stroke-width: 1; }
+  .axis    { stroke: #c3c2b7; stroke-width: 1; }
+  .tick    { fill: #898781; font-size: 11px; }
+  .title   { fill: #0b0b0b; font-size: 14px; font-weight: 600; }
+  .sub     { fill: #52514e; font-size: 11px; }
+  .label   { fill: #0b0b0b; font-size: 11px; }
+  .label-d { fill: #52514e; font-size: 11px; }
+  .ring    { stroke: #fcfcfb; stroke-width: 2; }
+  .front   { fill: #2a78d6; }
+  .front-l { stroke: #2a78d6; stroke-width: 2; fill: none; }
+  .dom     { fill: #898781; }
+  @media (prefers-color-scheme: dark) {
+    .surface { fill: #1a1a19; }
+    .grid    { stroke: #2c2c2a; }
+    .axis    { stroke: #383835; }
+    .title   { fill: #ffffff; }
+    .sub     { fill: #c3c2b7; }
+    .label   { fill: #ffffff; }
+    .label-d { fill: #c3c2b7; }
+    .ring    { stroke: #1a1a19; }
+    .front   { fill: #3987e5; }
+    .front-l { stroke: #3987e5; }
+  }
+</style>
+<rect class="surface" width="720" height="420"/>
+<text class="title" x="74" y="20">Quality against cost</text>
+<text class="sub" x="74" y="36">frontier@2:94970b97 · 15 tasks · 4 variants</text>
+<line class="grid" x1="74" y1="315.8" x2="562.0" y2="315.8"/>
+<text class="tick" x="66" y="319.8" text-anchor="end">0.80</text>
+<line class="grid" x1="74" y1="181.9" x2="562.0" y2="181.9"/>
+<text class="tick" x="66" y="185.9" text-anchor="end">0.90</text>
+<line class="grid" x1="74" y1="48.0" x2="562.0" y2="48.0"/>
+<text class="tick" x="66" y="52.0" text-anchor="end">1.00</text>
+<line class="grid" x1="126.9" y1="48" x2="126.9" y2="364.0"/>
+<text class="tick" x="126.9" y="382.0" text-anchor="middle">$0</text>
+<line class="grid" x1="254.5" y1="48" x2="254.5" y2="364.0"/>
+<text class="tick" x="254.5" y="382.0" text-anchor="middle">$0.0025</text>
+<line class="grid" x1="382.1" y1="48" x2="382.1" y2="364.0"/>
+<text class="tick" x="382.1" y="382.0" text-anchor="middle">$0.005</text>
+<line class="grid" x1="509.7" y1="48" x2="509.7" y2="364.0"/>
+<text class="tick" x="509.7" y="382.0" text-anchor="middle">$0.0075</text>
+<line class="axis" x1="74" y1="364.0" x2="562.0" y2="364.0"/>
+<line class="axis" x1="74" y1="48" x2="74" y2="364.0"/>
+<text class="sub" x="318.0" y="402.0" text-anchor="middle">cost, USD per suite run</text>
+<text class="sub" x="16" y="206.0" text-anchor="middle" transform="rotate(-90 16 206.0)">quality</text>
+<polyline class="front-l" points="138.6,315.8 163.0,48.0"/>
+<circle class="mark ring dom" cx="166.7" cy="137.3" r="15.0"/>
+<text class="label-d" x="186.7" y="141.3">nano</text>
+<circle class="mark ring dom" cx="497.4" cy="48.0" r="13.2"/>
+<text class="label-d" x="515.6" y="52.0">terra</text>
+<circle class="mark ring front" cx="138.6" cy="315.8" r="13.3"/>
+<text class="label" x="156.9" y="319.8">4o-mini</text>
+<circle class="mark ring front" cx="163.0" cy="48.0" r="11.9"/>
+<text class="label" x="179.9" y="52.0">luna</text>
+<circle class="key ring front" cx="592" cy="56" r="6"/>
+<text class="label" x="604" y="60">on the frontier</text>
+<circle class="key ring dom" cx="592" cy="78" r="6"/>
+<text class="label-d" x="604" y="82">dominated</text>
+<text class="sub" x="586" y="112">area = p95 latency</text>
+<circle class="key ring dom" cx="592" cy="132" r="15.0"/>
+<text class="sub" x="612" y="136">4197 ms</text>
+</svg>

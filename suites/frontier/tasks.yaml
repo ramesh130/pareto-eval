@@ -1,0 +1,125 @@
+# A suite hard enough to separate models.
+#
+# Every task is exact_match, so no judge and no calibration is involved and the
+# quality axis needs nothing anyone has to trust. The difficulty is deliberate:
+# on the smoke suite every model scores 1.000 and the frontier is degenerate.
+# These mix arithmetic, careful counting, date handling and strict formatting,
+# which is where cheaper models actually differ.
+suite: frontier
+version: 2
+
+defaults:
+  max_tokens: 2048
+
+variants:
+  - id: nano
+    model: gpt-5-nano
+    prompt: prompts/terse.md
+    thinking: true
+    effort: low
+  - id: 4o-mini
+    model: gpt-4o-mini
+    prompt: prompts/terse.md
+    thinking: false
+  - id: luna
+    model: gpt-5.6-luna
+    prompt: prompts/terse.md
+    thinking: true
+    effort: low
+  - id: terra
+    model: gpt-5.6-terra
+    prompt: prompts/terse.md
+    thinking: true
+    effort: low
+
+tasks:
+  - id: invoice-total
+    input: |
+      Invoice #4471. Subtotal $1,200.00. Tax $120.00. Total $1,320.00.
+      Return only the total as a number with two decimal places.
+    scorer: exact_match
+    expected: "1320.00"
+
+  - id: compound-discount
+    input: |
+      A jacket costs 180. Apply a 25% discount, then a further 10% off the
+      reduced price. Answer with the final price as a number, two decimals.
+    scorer: exact_match
+    expected: "121.50"
+
+  - id: unit-chain
+    input: "How many centimetres are in 2.5 kilometres? Answer with the number only."
+    scorer: exact_match
+    expected: "250000"
+
+  # Corrected in v2: this asserted 5 and the answer is 4. All four models were
+  # marked wrong on it, and a unanimous failure is nearly always a broken task
+  # rather than four broken models.
+  - id: count-letter
+    input: 'How many times does the letter "r" appear in "strawberry regatta"? Number only.'
+    scorer: exact_match
+    expected: "4"
+
+  - id: count-words
+    input: |
+      How many words are in this sentence? Answer with the number only.
+      The quick brown fox jumps over the lazy dog.
+    scorer: exact_match
+    expected: "9"
+
+  - id: date-add
+    input: "What date is 45 days after 2024-01-20? Answer as YYYY-MM-DD."
+    scorer: exact_match
+    expected: "2024-03-05"
+
+  - id: leap-year
+    input: "How many days were there in February 1900? Number only."
+    scorer: exact_match
+    expected: "28"
+
+  - id: weekday
+    input: "What day of the week was 2000-01-01? Answer with the full day name."
+    scorer: exact_match
+    expected: "Saturday"
+
+  - id: sort-strings
+    input: |
+      Sort these alphabetically and return them comma-separated with no spaces:
+      pear, Apple, banana, apricot
+    scorer: exact_match
+    expected: "Apple,apricot,banana,pear"
+    normalize: [strip]
+
+  - id: reverse-words
+    input: 'Reverse the word order of "the cat sat on the mat". Answer with the sentence only, lowercase, no full stop.'
+    scorer: exact_match
+    expected: "mat the on sat cat the"
+
+  - id: percent-change
+    input: |
+      Revenue went from 4,200 to 3,570. What is the percentage change?
+      Answer as a signed number with one decimal place and no percent sign.
+    scorer: exact_match
+    expected: "-15.0"
+
+  - id: modular
+    input: "What is 7^11 mod 13? Number only."
+    scorer: exact_match
+    expected: "2"
+
+  - id: roman
+    input: "Write 1994 in Roman numerals. Uppercase, no spaces."
+    scorer: exact_match
+    expected: "MCMXCIV"
+
+  - id: json-shape
+    input: |
+      Return a JSON object with keys "a" and "b", where a is 1 and b is the
+      string "two". No whitespace, keys in that order, no trailing newline.
+    scorer: exact_match
+    expected: '{"a":1,"b":"two"}'
+
+  - id: base-convert
+    input: "Convert decimal 255 to hexadecimal. Uppercase, no prefix."
+    scorer: exact_match
+    expected: "FF"
