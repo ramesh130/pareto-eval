@@ -3,12 +3,19 @@
 *What I found trying to measure agents on three axes at once, and why most of
 the findings are about the measurements rather than the models.*
 
+**What this is:** an open-source **LLM evaluation harness** in Python that
+reports agent **quality, API cost and p95 latency** together as a **Pareto
+frontier** rather than collapsing them into one benchmark score — with a
+calibration gate for **LLM-as-a-judge** scoring and a CI check that tells a
+genuine regression apart from a trade-off.
+
 ---
 
 ## The idea, in one paragraph
 
-Agent evaluations are usually reported as one number: "87% on the suite." That
-number hides the two things that decide whether something can actually ship —
+Evaluations of LLM agents are usually reported as one number: "87% on the
+suite." That number hides the two things that decide whether something can
+actually ship —
 what it costs and how long it takes. A configuration scoring two points higher
 for five times the money is not an improvement, but a single score records it
 as one.
@@ -18,9 +25,10 @@ quality alone. It is judged on a **rate-distortion curve** — quality plotted
 against bitrate — and one codec beats another only when its curve sits above
 the other's. The decision is made on the curve, never on a point.
 
-This project applies that directly. Every configuration becomes a point in
-(quality, cost, latency) space, and the three are never collapsed into one
-score.
+This project applies that directly. Every configuration — a model, a prompt,
+an effort setting — becomes a point in (quality, cost, latency) space, and the
+three are never collapsed into one score. Model selection then happens on the
+curve, against whichever constraint actually binds for you.
 
 ### Two words worth defining
 
@@ -60,6 +68,65 @@ Read it as the tool does:
 A single quality score would have ranked these `luna` = `terra` > `nano` >
 `4o-mini` and hidden the fact that one of the joint winners costs ten times the
 other.
+
+---
+
+## How it fits together
+
+Five stages, each one persisting what it produced so the next never has to
+repeat it. Re-running costs money; re-reading does not.
+
+```
+suites/frontier/tasks.yaml
+   variants:  model, prompt, max_tokens, effort, thinking, sampling params
+   tasks:     input, scorer, expected answer
+        |
+        v
+   runner ---- one request per (variant, task) ----> provider ----> model API
+        |                                            ^ timed here, and only here
+        |<--- text, tool calls, token counts, latency ---------------+
+        |
+        +-- price the tokens against a DATED table  --> cost
+        +-- score the output with the task's scorer --> quality
+        +-- append a raw row to results.jsonl          (always, as it lands)
+        |
+        v
+   aggregate     quality = mean    cost = sum    latency = p95 (nearest-rank)
+        |
+        v
+   one operating point per variant --> frontier --> report.md + frontier.svg
+                                          |
+                                          +-------> gate, against a committed
+                                                    baseline, in CI
+```
+
+**Parameters flow one way and are recorded at every step.** A variant's model,
+effort and sampling settings go into the request; the token counts and timing
+come back; the price table turns tokens into money at rates stamped with the
+date they were checked. The run manifest records all of it — suite fingerprint,
+price-table dates, every variant's settings — because two frontiers are only
+comparable when those match, and the CI gate refuses outright when they do not.
+
+**Judged tasks take a detour.** A scorer that needs a model cannot run inline,
+so those rows are written unscored and a separate, separately-billed pass fills
+them in:
+
+```
+run  -->  rows with score = None
+              |
+              v
+   pareto-eval judge   -->  judgements.jsonl  (the judge's own cost, never the
+              |                                variant's)
+              v
+   calibration.json  <--  pareto-eval calibrate  <--  human-labelled items
+              |
+              v
+   aggregate refuses unless the calibration matches this judge, this prompt,
+   this label set -- and says which verdict licensed the number
+```
+
+That last box is the unusual part. Without a passing calibration there is no
+operating point at all — not a number with a warning beside it.
 
 ---
 
@@ -147,8 +214,9 @@ standard recommendation, bought about the same as a ten-times-dearer model:
 
 ### 6. A published benchmark's headline number could not be reproduced
 
-**Jargon:** *Cohen's kappa* measures how much two people agree, corrected for
-how much they would agree by chance alone. If 90% of answers are "pass", a
+**Jargon:** *Cohen's kappa* is the standard measure of inter-annotator
+agreement — how much two people agree, corrected for how much they would agree
+by chance alone. If 90% of answers are "pass", a
 grader who says "pass" every time gets 90% raw agreement and a kappa near zero
 — correctly identifying it as useless.
 
@@ -272,6 +340,11 @@ checking the humans. None came from the models.
 **"We use an LLM judge" is not a methodology.** It is the start of one. The
 question is whether that judge agrees with a person on your data, and almost
 nothing in the ecosystem helps you answer it.
+
+**Regression testing for an agent is not a threshold on one score.** The
+useful question is not "did quality drop" but "did this fall behind the curve
+we already had" — and the answer has three states, not two: beaten outright,
+a trade someone has to accept, or a difference the instrument cannot support.
 
 **Refuse rather than warn.** A warning is read exactly when it does not matter.
 Every gate here either blocks or explains why it declined to — there is no
