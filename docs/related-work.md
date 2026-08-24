@@ -357,5 +357,15 @@ what adding one takes, and here is why it is harder than it looks" is a
 stronger piece of work than either continuing alone or adopting DeepEval as it
 stands.
 
-**Status: analysis, not a decision.** Nothing has been changed on the strength
-of it. If the integration is taken, it becomes an entry in `docs/decisions.md`.
+### Settled 2026-08-24: not yet
+
+The recommendation above -- layer our work on their metrics -- did not survive
+checking what the integration costs. Almost every DeepEval metric is an LLM
+judge, so under our gate all of them are deferred judges producing no operating
+point until calibrated; the integration delivers zero usable metrics while
+adding roughly 25 runtime dependencies and default-on PostHog telemetry. It
+does not touch the binding constraint, which is labels.
+
+See `docs/decisions.md` entry 8. Recorded as a "not now" rather than a "no":
+when calibration labels exist the breadth becomes real value instead of blocked
+value, and the argument is worth re-running then.

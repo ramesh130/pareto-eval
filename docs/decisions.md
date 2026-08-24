@@ -270,3 +270,51 @@ answer.
 **Consequence:** `--show-z` exists for anyone who wants it, and the reasons
 attached to a verdict carry no z at all, so quoting one requires deliberately
 asking.
+
+
+## 8. Not building on DeepEval yet — a "not now", not a "no"
+
+**2026-08-24.** Settled after checking the integration cost, which the
+positioning analysis in `docs/related-work.md` had not.
+
+That analysis established what DeepEval lacks — no kappa, calibration,
+agreement, correlation, latency or cost anywhere in 2,542 files — and concluded
+we should layer our frontier, price table and gate on top of its metrics. That
+conclusion was wrong, and the reason is worth recording because it inverts the
+argument that produced it.
+
+**Almost every DeepEval metric is an LLM judge.** Model references per module:
+`exact_match` 0, `pattern_match` 0, `json_correctness` 7, `tool_correctness` 6,
+`hallucination` 7, `g_eval` 11. Under our gate every LLM-based metric is a
+deferred judge producing **no operating point** until it is calibrated against
+three independent raters on our own rubrics.
+
+So the integration delivers zero immediately usable metrics. The two needing no
+model duplicate what we already have, and our `tool_call` is deterministic
+where theirs is not. "Every metric becomes a judge our gate can refuse" reads
+as a feature and is in fact the whole problem: the breadth is blocked behind
+exactly the constraint that is already blocking us.
+
+**What it would cost meanwhile:**
+
+- Runtime dependencies from `pyyaml` alone to roughly 25 packages, including
+  `pytest` and four pytest plugins as RUNTIME dependencies, `openai`
+  hard-pinned rather than an optional extra, `grpcio`, OpenTelemetry, `posthog`
+  and `pyfiglet`. CLAUDE.md states the stdlib-first constraint explicitly.
+- PostHog telemetry on by default. `deepeval/telemetry/client.py` sends events
+  unless `DEEPEVAL_TELEMETRY_OPT_OUT` is set — opt-out, not opt-in.
+- A different architecture. They are eval-as-pytest-tests; this is a CLI
+  producing artifacts a gate reads later.
+
+**The decision.** Not now. DeepEval does not touch the binding constraint:
+whether the judge is ours or G-Eval, the blocker is labels. Revisit if
+calibration labels ever exist, because then the breadth is real value rather
+than blocked value.
+
+To be fair to them, DeepEval is the right answer for anyone who wants many
+metrics and accepts uncalibrated judge scores — which is most people, and
+precisely what this project exists to argue against. The disagreement is about
+what an eval is for, not about software quality.
+
+**Consequence:** M4 is unblocked. The gate reads our own artifacts, so it gets
+written once.

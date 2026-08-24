@@ -231,13 +231,18 @@ no calibration, so a judge-scored run produces no operating point and the gate
 has nothing to compare. That is the gate working, and it means the headline
 demo runs on quality and cost, with latency reported but never decisive.
 
-## Open: build on DeepEval rather than beside it?
+## Settled: not building on DeepEval yet
 
-`docs/related-work.md` carries the analysis. In short: DeepEval has 45
-LLM-judge metrics and no kappa, calibration, agreement, latency or cost
-anywhere in 2,542 files. Our scorers compete with it and lose; our frontier,
-price table, gate and refusals do not overlap with it at all and would apply to
-its metrics. Undecided, and deliberately not acted on.
+Decided 2026-08-24 — `docs/decisions.md` entry 8. A "not now", not a "no".
+
+Almost every DeepEval metric is an LLM judge, so under our gate they all become
+deferred judges producing no operating point until calibrated. The integration
+would deliver zero usable metrics while adding roughly 25 runtime dependencies
+and default-on telemetry. It does not touch the binding constraint, which is
+labels. Revisit when calibration labels exist.
+
+**M4 is therefore unblocked**: the gate reads our own artifacts and gets
+written once.
 
 ## M5 — Write-up
 
