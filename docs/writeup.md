@@ -3,6 +3,17 @@
 *What I found trying to measure agents on three axes at once, and why most of
 the findings are about the measurements rather than the models.*
 
+Four questions this is an attempt to answer:
+
+1. **How do you choose a model for your application** when one is better and
+   another is cheaper?
+2. **Should you trust the LLM judge** scoring your agent's output?
+3. **Is this change a regression, or a trade-off** somebody should decide on?
+4. **Is the difference you are seeing real**, or an artifact of how you
+   measured it?
+
+The first has a clean answer and the fourth turned out to be the hard one.
+
 **What this is:** an open-source **LLM evaluation harness** in Python that
 reports agent **quality, API cost and p95 latency** together as a **Pareto
 frontier** rather than collapsing them into one benchmark score — with a
