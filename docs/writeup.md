@@ -3,7 +3,7 @@
 *What I found trying to measure agents on three axes at once, and why most of
 the findings are about the measurements rather than the models.*
 
-Four questions this is an attempt to answer:
+Four questions this work attempts to answer:
 
 1. **How do you choose a model for your application** when one is better and
    another is cheaper?
@@ -180,9 +180,14 @@ run 1:  luna answered '3'
 run 2:  luna answered '4'
 ```
 
-The tool flags configurations that *declare* randomness (temperature above
-zero). It cannot flag this, because nothing was declared. Any comparison of two
-runs is partly comparing two draws.
+The tool does warn about this — but only when you asked for it. Set
+temperature above zero and the report says the numbers will move between runs.
+Here temperature was never set, so nothing was flagged, and the numbers moved
+anyway.
+
+The warning is a floor, not a guarantee: it catches randomness that was
+*requested*, not randomness that *happened*. So comparing any two runs is
+partly comparing two rolls of the dice, whether or not the report says so.
 
 ### 4. An LLM judge preferred whichever answer it saw first
 
