@@ -285,6 +285,95 @@ pairwise kappas 0.458, 0.606, 0.515 -- and give a usable baseline.
 fine.
 
 
+## The Lifecycle of LLM-as-a-Judge (Netflix, 2026)
+
+Kong, E. Y., Tan, J., Gupta, I., Olds, L., Campbell, C., Fagnan, D., Kavuri, R.,
+Balin, V., Gosain, R., Garcia, L., Jang, M. *The Lifecycle of LLM-as-a-Judge for
+Large-Scale Recommendation Explanations.* arXiv:2608.18300, August 2026.
+
+- Paper: <https://arxiv.org/abs/2608.18300>
+
+**Read on 2026-09-03, and only the abstract was retrievable.** Everything below
+is quoted or drawn from it; the methods, any agreement figures, the size of
+their human-labelled benchmark and whether they release code or data are all
+unchecked. Given what this document records about verifying claims against
+primary artifacts, that limitation is stated rather than glossed.
+
+### What is different about it
+
+The other papers here evaluate judges. This one operates one, at Netflix, judging
+recommendation explanations in production — "hundreds of thousands of distinct
+show-level explanations per week across a changing catalog", assessed during a
+five-week A/B test across tens of millions of members.
+
+Its central claim is the one worth taking:
+
+> most work treats a judge as a static artifact, evaluating it once at
+> construction or against a fixed benchmark. We argue instead that an LLM judge
+> operating in a deployed system is better understood as having a **lifecycle**.
+> It must be built, trained, deployed, and continuously maintained as the
+> surrounding data evolves
+
+Four phases: **Birth** (define criteria, build human-labelled benchmarks),
+**Training** (refine rubrics via Reasoning-Aligned Rubric Tuning, using a
+meta-judge over reasoning output as the learning signal), **Deployment** (one
+judge in two roles — quality gating and reflective generation), and
+**Monitoring** (continuous human-in-the-loop alignment that detects drift and
+triggers re-tuning behind a human review gate).
+
+### Why it matters here
+
+**It names a gap this project has.** Everything built here treats calibration as
+an event. You calibrate a judge, the record is bound to that judge, that prompt
+and that label set, and `aggregate()` refuses if any of them changes. That is
+strictly better than not checking — but every one of those bindings detects a
+change *we* made. None of them detects the judge drifting while the bindings
+stay identical.
+
+A model behind a stable API is updated by its vendor. A catalog changes and the
+distribution of inputs moves with it. Both leave the judge model string, the
+prompt fingerprint and the label set exactly as they were, so our gate reports
+everything is in order while agreement quietly decays. Netflix's answer is
+continuous re-validation against fresh human labels; ours is currently nothing.
+
+Two smaller points land too:
+
+- **A judge in production has more than one job.** Theirs gates quality *and*
+  feeds back into generation. Ours only scores. Nothing here is wrong for it,
+  but it is a narrower thing than the phrase "LLM judge" usually implies.
+- **The human is in the loop permanently, not once.** Their re-tuning happens
+  behind a human review gate. This project's hardest unsolved problem is
+  producing three independent raters *once*; a lifecycle needs them
+  indefinitely, which is a considerably larger commitment than the one already
+  blocking us.
+
+### Where we differ
+
+Scope and setting, mostly. They report a deployed system at one company with a
+proprietary catalog, member-facing metrics and an internal annotation
+capability. This is a general-purpose harness meant to run on somebody else's
+suite with whatever labels they can produce, so the parts we can adopt are the
+*shape* of the argument rather than the implementation.
+
+And the axes are different again: their reported outcomes are engagement
+metrics — shifted viewing toward novel content, more successful browse-to-play
+sessions — not cost or latency. That is the right measure for their setting and
+another instance of the pattern this document keeps finding: everyone measures
+quality against something, and almost nobody measures what it costs.
+
+### What it changes here
+
+Nothing yet, deliberately. Recorded as an open question rather than a design
+change, because the honest version of "detect judge drift" needs periodic fresh
+human labels, and this project has not yet solved getting the first set.
+
+The cheap partial step, if it is ever taken, is a staleness date on a
+calibration — the same mechanism `prices/anthropic.yaml` already uses, where
+`stale_after` makes a lookup raise rather than silently pricing a run at
+unverified rates. A calibration could expire the same way: it would not detect
+drift, but it would stop a year-old calibration from silently licensing today's
+scores.
+
 ---
 
 # Tools in this space
@@ -368,3 +457,7 @@ does not touch the binding constraint, which is labels.
 See `docs/decisions.md` entry 8. Recorded as a "not now" rather than a "no":
 when calibration labels exist the breadth becomes real value instead of blocked
 value, and the argument is worth re-running then.
+
+
+https://github.blog/ai-and-ml/llms/how-to-evaluate-llms-before-production/
+https://www.aayushisrivastava.com/post/my-eval-s-playbook
